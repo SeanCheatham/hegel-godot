@@ -1,0 +1,15 @@
+[configuration]
+entry_symbol = "hegel_godot_init"
+compatibility_minimum = "4.5"
+
+[libraries]
+macos.debug = "res://addons/hegel/bin/libhegel_godot.dylib"
+macos.release = "res://addons/hegel/bin/libhegel_godot.dylib"
+linux.debug = "res://addons/hegel/bin/libhegel_godot.so"
+linux.release = "res://addons/hegel/bin/libhegel_godot.so"
+
+[dependencies]
+macos.debug = {"res://addons/hegel/bin/libhegel_c.dylib": ""}
+macos.release = {"res://addons/hegel/bin/libhegel_c.dylib": ""}
+linux.debug = {"res://addons/hegel/bin/libhegel_c.so": ""}
+linux.release = {"res://addons/hegel/bin/libhegel_c.so": ""}

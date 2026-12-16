@@ -1,0 +1,64 @@
+#ifndef HEGEL_TEST_CASE_H
+#define HEGEL_TEST_CASE_H
+
+#include <godot_cpp/classes/ref_counted.hpp>
+#include <godot_cpp/variant/string.hpp>
+#include <godot_cpp/variant/variant.hpp>
+
+#include <hegel.h>
+
+namespace godot {
+
+class HegelGenerator;
+
+class HegelTestCase : public RefCounted {
+    GDCLASS(HegelTestCase, RefCounted)
+
+    friend class HegelGenerator;
+
+public:
+    enum State {
+        ACTIVE,
+        INVALID,
+        OVERRUN,
+        FAILED,
+        ERROR,
+    };
+
+private:
+    hegel_context_t *context = nullptr;
+    hegel_test_case_t *test_case = nullptr;
+    State state = ACTIVE;
+    bool wants_output = false;
+    bool wants_detail = false;
+    String failure_message;
+    int draw_count = 0;
+
+protected:
+    static void _bind_methods();
+
+public:
+    void initialize(hegel_context_t *p_context, hegel_test_case_t *p_test_case);
+    bool handle_result(hegel_result_t result);
+    bool draw_internal(const Ref<HegelGenerator> &generator, Variant &out);
+    void reject();
+    String last_error() const;
+
+    Variant draw(const Ref<HegelGenerator> &generator);
+    bool assume(bool condition);
+    bool check(bool condition, const String &message = "Check failed");
+    void fail(const String &message);
+    void note(const String &message);
+    void event(const String &label);
+    void event_value(const String &label, double value);
+    void target(double value, const String &label = "");
+    bool is_active() const;
+    State get_state() const;
+    String get_failure_message() const;
+    bool should_capture_output() const;
+    bool should_capture_detail() const;
+};
+
+}
+
+#endif

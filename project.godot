@@ -1,0 +1,8 @@
+config_version=5
+
+[application]
+config/name="Hegel for Godot"
+config/features=PackedStringArray("4.5")
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

@@ -1,0 +1,6 @@
+build/
+.godot/
+.hegel/
+.DS_Store
+addons/hegel/bin/
+*.uid

@@ -1,0 +1,46 @@
+#ifndef HEGEL_API_H
+#define HEGEL_API_H
+
+#include <godot_cpp/classes/object.hpp>
+#include <godot_cpp/variant/array.hpp>
+#include <godot_cpp/variant/callable.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
+#include <godot_cpp/variant/string.hpp>
+
+#include "hegel_generator.h"
+#include "hegel_result.h"
+
+namespace godot {
+
+class Hegel : public Object {
+    GDCLASS(Hegel, Object)
+
+protected:
+    static void _bind_methods();
+
+public:
+    static Ref<HegelResult> run(const String &name, const Callable &body, const Dictionary &options = Dictionary());
+    static String version();
+
+    static Ref<HegelGenerator> integers(int64_t minimum = INT64_MIN, int64_t maximum = INT64_MAX);
+    static Ref<HegelGenerator> floats(double minimum = -INFINITY, double maximum = INFINITY, bool allow_nan = false, bool allow_infinity = false, bool exclude_min = false, bool exclude_max = false);
+    static Ref<HegelGenerator> booleans(double probability = 0.5);
+    static Ref<HegelGenerator> text(int64_t min_size = 0, int64_t max_size = 100, const String &alphabet = "");
+    static Ref<HegelGenerator> binary(int64_t min_size = 0, int64_t max_size = 100);
+    static Ref<HegelGenerator> sampled_from(const Array &values);
+    static Ref<HegelGenerator> just(const Variant &value);
+    static Ref<HegelGenerator> arrays(const Ref<HegelGenerator> &elements, int64_t min_size = 0, int64_t max_size = 100);
+    static Ref<HegelGenerator> dictionaries(const Ref<HegelGenerator> &keys, const Ref<HegelGenerator> &values, int64_t min_size = 0, int64_t max_size = 100);
+    static Ref<HegelGenerator> optional(const Ref<HegelGenerator> &source, double probability = 0.5);
+    static Ref<HegelGenerator> one_of(const Array &generators);
+    static Ref<HegelGenerator> map(const Ref<HegelGenerator> &source, const Callable &function);
+    static Ref<HegelGenerator> filter(const Ref<HegelGenerator> &source, const Callable &predicate);
+    static Ref<HegelGenerator> composite(const Callable &function);
+    static Ref<HegelGenerator> vector2(const Ref<HegelGenerator> &components);
+    static Ref<HegelGenerator> vector3(const Ref<HegelGenerator> &components);
+    static Ref<HegelGenerator> color(const Ref<HegelGenerator> &components);
+};
+
+}
+
+#endif
