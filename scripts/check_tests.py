@@ -2,10 +2,19 @@
 import argparse
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
+
+
+def resolve_godot(godot: str) -> str:
+    path = Path(godot)
+    if path.exists():
+        return str(path.resolve())
+    executable = shutil.which(godot)
+    return str(Path(executable).resolve()) if executable else godot
 
 
 def run(godot: str, name: str, script: str, expected: int, arguments: list[str]) -> bool:
@@ -29,10 +38,11 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--godot", default="godot")
     args = parser.parse_args()
+    godot = resolve_godot(args.godot)
     cache = ROOT / ".godot"
     cache.mkdir(exist_ok=True)
     (cache / "extension_list.cfg").write_text("res://addons/hegel/hegel.gdextension\n")
-    scan = subprocess.run([args.godot, "--headless", "--path", str(ROOT), "--editor", "--quit"],
+    scan = subprocess.run([godot, "--headless", "--path", str(ROOT), "--editor", "--quit"],
                           cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
     if scan.returncode != 0:
         print(f"FAIL Godot resource scan: exit code {scan.returncode}")
@@ -46,7 +56,7 @@ def main() -> int:
         ("invalid option exit code", "res://tests/invalid_options.gd", 2, ["--invalid-option"]),
     ]
     for check in checks:
-        if not run(args.godot, *check):
+        if not run(godot, *check):
             return 1
     return 0
 
