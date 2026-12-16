@@ -1,5 +1,6 @@
 #include "hegel_api.h"
 
+#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/variant/char_string.hpp>
@@ -9,6 +10,7 @@
 #include <cmath>
 #include <hegel.h>
 
+#include "hegel_error_logger.h"
 #include "hegel_test_case.h"
 
 using namespace godot;
@@ -169,6 +171,7 @@ String Hegel::version() {
 }
 
 Ref<HegelResult> Hegel::run(const String &name, const Callable &body, const Dictionary &options) {
+    HegelErrorLogger::ParentScope parent_scope;
     ERR_FAIL_COND_V_MSG(name.is_empty(), error_result("A property name is required"), "A property name is required");
     ERR_FAIL_COND_V_MSG(!body.is_valid(), error_result("A valid property Callable is required"), "A valid property Callable is required");
 
@@ -228,9 +231,14 @@ Ref<HegelResult> Hegel::run(const String &name, const Callable &body, const Dict
         Ref<HegelTestCase> tc = memnew(HegelTestCase);
         tc->initialize(state.context, raw_case);
         Variant returned;
+        Ref<HegelErrorLogger> logger = memnew(HegelErrorLogger);
+        OS::get_singleton()->add_logger(logger);
+        logger->start(tc.ptr());
         if (tc->is_active()) {
             returned = body.call(tc);
         }
+        logger->stop();
+        OS::get_singleton()->remove_logger(logger);
         if (tc->is_active() && returned.get_type() == Variant::BOOL && !bool(returned)) {
             tc->fail("Property returned false");
         }
@@ -250,7 +258,9 @@ Ref<HegelResult> Hegel::run(const String &name, const Callable &body, const Dict
         String message = tc->get_failure_message();
         CharString summary_bytes = tc->should_capture_output() ? message.utf8() : CharString();
         CharString detail_bytes = tc->should_capture_detail() ? message.utf8() : CharString();
-        hegel_string_t origin_string = borrowed(name_bytes);
+        String origin_text = tc->get_failure_origin().is_empty() ? name : tc->get_failure_origin();
+        CharString origin_bytes = origin_text.utf8();
+        hegel_string_t origin_string = borrowed(origin_bytes);
         hegel_string_t summary_string = borrowed(summary_bytes);
         hegel_string_t detail_string = borrowed(detail_bytes);
         const hegel_string_t *origin = status == HEGEL_STATUS_INTERESTING ? &origin_string : nullptr;

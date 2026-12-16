@@ -39,6 +39,7 @@ target_include_directories(hegel_engine INTERFACE "${HEGEL_ROOT}/libhegel/includ
 file(MAKE_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/addons/hegel/bin")
 add_library(hegel_godot SHARED
     src/hegel_api.cpp
+    src/hegel_error_logger.cpp
     src/hegel_generator.cpp
     src/hegel_result.cpp
     src/hegel_test_case.cpp

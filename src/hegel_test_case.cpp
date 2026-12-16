@@ -11,6 +11,10 @@ void HegelTestCase::_bind_methods() {
     ClassDB::bind_method(D_METHOD("draw", "generator"), &HegelTestCase::draw);
     ClassDB::bind_method(D_METHOD("assume", "condition"), &HegelTestCase::assume);
     ClassDB::bind_method(D_METHOD("check", "condition", "message"), &HegelTestCase::check, DEFVAL("Check failed"));
+    ClassDB::bind_method(D_METHOD("check_true", "condition", "message"), &HegelTestCase::check_true, DEFVAL("Expected true"));
+    ClassDB::bind_method(D_METHOD("check_false", "condition", "message"), &HegelTestCase::check_false, DEFVAL("Expected false"));
+    ClassDB::bind_method(D_METHOD("check_equal", "actual", "expected", "message"), &HegelTestCase::check_equal, DEFVAL(""));
+    ClassDB::bind_method(D_METHOD("check_not_equal", "actual", "expected", "message"), &HegelTestCase::check_not_equal, DEFVAL(""));
     ClassDB::bind_method(D_METHOD("fail", "message"), &HegelTestCase::fail);
     ClassDB::bind_method(D_METHOD("note", "message"), &HegelTestCase::note);
     ClassDB::bind_method(D_METHOD("event", "label"), &HegelTestCase::event);
@@ -98,6 +102,39 @@ void HegelTestCase::fail(const String &message) {
     check(false, message);
 }
 
+bool HegelTestCase::check_true(bool condition, const String &message) {
+    return check(condition, message);
+}
+
+bool HegelTestCase::check_false(bool condition, const String &message) {
+    return check(!condition, message);
+}
+
+bool HegelTestCase::check_equal(const Variant &actual, const Variant &expected, const String &message) {
+    String diagnostic = message;
+    if (diagnostic.is_empty()) {
+        diagnostic = "Expected " + expected.stringify() + ", got " + actual.stringify();
+    }
+    return check(actual == expected, diagnostic);
+}
+
+bool HegelTestCase::check_not_equal(const Variant &actual, const Variant &expected, const String &message) {
+    String diagnostic = message;
+    if (diagnostic.is_empty()) {
+        diagnostic = "Did not expect " + expected.stringify();
+    }
+    return check(actual != expected, diagnostic);
+}
+
+void HegelTestCase::capture_failure(const String &message, const String &origin) {
+    if (state != ACTIVE) {
+        return;
+    }
+    state = FAILED;
+    failure_message = message;
+    failure_origin = origin;
+}
+
 void HegelTestCase::reject() {
     if (state == ACTIVE) {
         state = INVALID;
@@ -150,6 +187,10 @@ HegelTestCase::State HegelTestCase::get_state() const {
 
 String HegelTestCase::get_failure_message() const {
     return failure_message;
+}
+
+String HegelTestCase::get_failure_origin() const {
+    return failure_origin;
 }
 
 bool HegelTestCase::should_capture_output() const {

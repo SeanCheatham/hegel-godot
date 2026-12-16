@@ -32,6 +32,7 @@ private:
     bool wants_output = false;
     bool wants_detail = false;
     String failure_message;
+    String failure_origin;
     int draw_count = 0;
 
 protected:
@@ -47,6 +48,11 @@ public:
     Variant draw(const Ref<HegelGenerator> &generator);
     bool assume(bool condition);
     bool check(bool condition, const String &message = "Check failed");
+    bool check_true(bool condition, const String &message = "Expected true");
+    bool check_false(bool condition, const String &message = "Expected false");
+    bool check_equal(const Variant &actual, const Variant &expected, const String &message = "");
+    bool check_not_equal(const Variant &actual, const Variant &expected, const String &message = "");
+    void capture_failure(const String &message, const String &origin);
     void fail(const String &message);
     void note(const String &message);
     void event(const String &label);
@@ -55,6 +61,7 @@ public:
     bool is_active() const;
     State get_state() const;
     String get_failure_message() const;
+    String get_failure_origin() const;
     bool should_capture_output() const;
     bool should_capture_detail() const;
 };

@@ -4,6 +4,7 @@
 #include <godot_cpp/core/defs.hpp>
 
 #include "hegel_api.h"
+#include "hegel_error_logger.h"
 #include "hegel_generator.h"
 #include "hegel_result.h"
 #include "hegel_test_case.h"
@@ -14,6 +15,7 @@ void initialize_hegel_module(ModuleInitializationLevel level) {
     if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
         return;
     }
+    ClassDB::register_class<HegelErrorLogger>();
     ClassDB::register_class<HegelGenerator>();
     ClassDB::register_class<HegelTestCase>();
     ClassDB::register_class<HegelResult>();
