@@ -34,7 +34,7 @@ jobs:
           cmake --build build --parallel --config Release
       - name: Test
         shell: bash
-        run: python scripts/check_tests.py --godot godot
+        run: python scripts/check_tests.py --godot "$GODOT"
       - name: Package
         shell: bash
         run: python scripts/package_addon.py --platform "${{ matrix.platform }}" --architecture "${{ matrix.architecture }}" --output "build/hegel-godot-${{ matrix.platform }}-${{ matrix.architecture }}.zip"
