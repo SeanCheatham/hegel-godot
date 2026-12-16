@@ -42,6 +42,7 @@ add_library(hegel_godot SHARED
     src/hegel_error_logger.cpp
     src/hegel_generator.cpp
     src/hegel_result.cpp
+    src/hegel_run.cpp
     src/hegel_test_case.cpp
     src/register_types.cpp
 )

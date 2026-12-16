@@ -7,6 +7,7 @@
 #include "hegel_error_logger.h"
 #include "hegel_generator.h"
 #include "hegel_result.h"
+#include "hegel_run.h"
 #include "hegel_test_case.h"
 
 using namespace godot;
@@ -19,6 +20,7 @@ void initialize_hegel_module(ModuleInitializationLevel level) {
     ClassDB::register_class<HegelGenerator>();
     ClassDB::register_class<HegelTestCase>();
     ClassDB::register_class<HegelResult>();
+    ClassDB::register_class<HegelRun>();
     ClassDB::register_class<Hegel>();
 }
 

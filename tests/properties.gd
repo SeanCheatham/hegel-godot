@@ -6,6 +6,11 @@ func hegel_options() -> Dictionary:
 func expected_failure(body: Callable) -> HegelResult:
 	return Hegel.run("expected_failure", body, {"test_cases": 1, "database": "disabled", "print_blob": false})
 
+func test_async_property(tc: HegelTestCase) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	tc.check_true(is_instance_valid(tree), "An async property must resume on the SceneTree")
+
 func test_assertion_helpers(tc: HegelTestCase) -> void:
 	tc.check_true(true)
 	tc.check_false(false)

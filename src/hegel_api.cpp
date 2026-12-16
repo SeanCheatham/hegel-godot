@@ -1,125 +1,19 @@
 #include "hegel_api.h"
 
-#include <godot_cpp/classes/os.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/core/error_macros.hpp>
 #include <godot_cpp/variant/char_string.hpp>
-#include <godot_cpp/variant/packed_string_array.hpp>
-#include <godot_cpp/variant/utility_functions.hpp>
 
 #include <cmath>
 #include <hegel.h>
 
 #include "hegel_error_logger.h"
+#include "hegel_run.h"
 #include "hegel_test_case.h"
 
 using namespace godot;
 
 namespace {
-
-struct EngineState {
-    hegel_context_t *context = hegel_context_new();
-    hegel_settings_t *settings = nullptr;
-    hegel_run_t *run = nullptr;
-    hegel_run_result_t *result = nullptr;
-
-    ~EngineState() {
-        if (result) {
-            hegel_run_result_free(context, result);
-        }
-        if (run) {
-            hegel_run_free(context, run);
-        }
-        if (settings) {
-            hegel_settings_free(context, settings);
-        }
-        hegel_context_free(context);
-    }
-};
-
-hegel_string_t borrowed(const CharString &string) {
-    return {string.get_data(), static_cast<size_t>(string.length())};
-}
-
-String copied(const hegel_string_t *string) {
-    return string ? String::utf8(string->data, string->len) : String();
-}
-
-String context_error(EngineState &state) {
-    hegel_string_t error = hegel_context_last_error(state.context);
-    return copied(&error);
-}
-
-Ref<HegelResult> error_result(const String &message) {
-    Ref<HegelResult> result = memnew(HegelResult);
-    result->set_result(HegelResult::ERROR, message, "", Array());
-    return result;
-}
-
-Ref<HegelResult> engine_error(EngineState &state, const String &operation) {
-    String message = context_error(state);
-    if (message.is_empty()) {
-        message = operation + String(" failed");
-    } else {
-        message = operation + String(": ") + message;
-    }
-    return error_result(message);
-}
-
-void output_line(void *, const char *line, size_t length) {
-    UtilityFunctions::print(String::utf8(line, length));
-}
-
-String setting_value(const Variant &value) {
-    if (value.get_type() == Variant::BOOL) {
-        return bool(value) ? "true" : "false";
-    }
-    if (value.get_type() == Variant::ARRAY) {
-        Array values = value;
-        PackedStringArray parts;
-        for (int i = 0; i < values.size(); i++) {
-            parts.append(String(values[i]));
-        }
-        return String(",").join(parts);
-    }
-    if (value.get_type() == Variant::PACKED_STRING_ARRAY) {
-        PackedStringArray values = value;
-        return String(",").join(values);
-    }
-    return value.stringify();
-}
-
-bool apply_setting(EngineState &state, const String &key, const Variant &value) {
-    String text = setting_value(value);
-    if (key == "database" && text.is_empty()) {
-        text = "disabled";
-    }
-    CharString key_bytes = key.utf8();
-    CharString value_bytes = text.utf8();
-    return hegel_settings_set_from_string(state.context, state.settings,
-                   borrowed(key_bytes), borrowed(value_bytes)) == HEGEL_OK;
-}
-
-bool read_failure(EngineState &state, hegel_failure_t *failure, Dictionary &out) {
-    hegel_string_t origin = {};
-    const hegel_string_t *blob = nullptr;
-    const hegel_string_t *caveat = nullptr;
-    const hegel_string_t *output = nullptr;
-    const hegel_string_t *diagnostic = nullptr;
-    if (hegel_failure_origin(state.context, failure, &origin) != HEGEL_OK ||
-            hegel_failure_reproduction_blob(state.context, failure, &blob) != HEGEL_OK ||
-            hegel_failure_caveat(state.context, failure, &caveat) != HEGEL_OK ||
-            hegel_failure_output(state.context, failure, &output) != HEGEL_OK ||
-            hegel_failure_diagnostic(state.context, failure, &diagnostic) != HEGEL_OK) {
-        return false;
-    }
-    out["origin"] = String::utf8(origin.data, origin.len);
-    out["blob"] = copied(blob);
-    out["caveat"] = copied(caveat);
-    out["output"] = copied(output);
-    out["diagnostic"] = copied(diagnostic);
-    return true;
-}
 
 bool valid_sizes(int64_t minimum, int64_t maximum) {
     ERR_FAIL_COND_V_MSG(minimum < 0, false, "min_size must be non-negative");
@@ -140,6 +34,7 @@ Ref<HegelGenerator> single_child(HegelGenerator::Kind kind, const String &label,
 
 void Hegel::_bind_methods() {
     ClassDB::bind_static_method("Hegel", D_METHOD("run", "name", "body", "options"), &Hegel::run, DEFVAL(Dictionary()));
+    ClassDB::bind_static_method("Hegel", D_METHOD("start", "name", "options"), &Hegel::start, DEFVAL(Dictionary()));
     ClassDB::bind_static_method("Hegel", D_METHOD("version"), &Hegel::version);
     ClassDB::bind_static_method("Hegel", D_METHOD("integers", "minimum", "maximum"), &Hegel::integers, DEFVAL(INT64_MIN), DEFVAL(INT64_MAX));
     ClassDB::bind_static_method("Hegel", D_METHOD("floats", "minimum", "maximum", "allow_nan", "allow_infinity", "exclude_min", "exclude_max"), &Hegel::floats,
@@ -162,197 +57,35 @@ void Hegel::_bind_methods() {
 }
 
 String Hegel::version() {
-    EngineState state;
+    hegel_context_t *context = hegel_context_new();
     hegel_string_t version = {};
-    if (hegel_version(state.context, &version) != HEGEL_OK) {
-        return "";
+    String result;
+    if (hegel_version(context, &version) == HEGEL_OK) {
+        result = String::utf8(version.data, version.len);
     }
-    return String::utf8(version.data, version.len);
+    hegel_context_free(context);
+    return result;
 }
 
 Ref<HegelResult> Hegel::run(const String &name, const Callable &body, const Dictionary &options) {
+    ERR_FAIL_COND_V_MSG(!body.is_valid(), Ref<HegelResult>(), "A valid property Callable is required");
     HegelErrorLogger::ParentScope parent_scope;
-    ERR_FAIL_COND_V_MSG(name.is_empty(), error_result("A property name is required"), "A property name is required");
-    ERR_FAIL_COND_V_MSG(!body.is_valid(), error_result("A valid property Callable is required"), "A valid property Callable is required");
-
-    EngineState state;
-    String profile = options.get("profile", "");
-    hegel_result_t code;
-    if (profile.is_empty()) {
-        code = hegel_settings_new(state.context, &state.settings);
-    } else {
-        CharString bytes = profile.utf8();
-        code = hegel_settings_new_for_profile(state.context, borrowed(bytes), &state.settings);
-    }
-    if (code != HEGEL_OK) {
-        return engine_error(state, "Create settings");
-    }
-
-    CharString name_bytes = name.utf8();
-    hegel_string_t database_key = borrowed(name_bytes);
-    code = hegel_settings_set_database_key(state.context, state.settings, &database_key);
-    if (code != HEGEL_OK) {
-        return engine_error(state, "Set database key");
-    }
-
-    Array keys = options.keys();
-    for (int i = 0; i < keys.size(); i++) {
-        String key = keys[i];
-        if (key == "profile" || key == "replay") {
-            continue;
-        }
-        if (!apply_setting(state, key, options[key])) {
-            return engine_error(state, "Set option '" + key + "'");
-        }
-    }
-
-    String replay = options.get("replay", "");
-    if (replay.is_empty()) {
-        code = hegel_run_start(state.context, state.settings, output_line, nullptr, &state.run);
-    } else {
-        CharString bytes = replay.utf8();
-        code = hegel_run_start_blob(state.context, state.settings, borrowed(bytes), output_line, nullptr, &state.run);
-    }
-    if (code != HEGEL_OK) {
-        return engine_error(state, "Start run");
-    }
-
-    String binding_error;
+    Ref<HegelRun> run = Hegel::start(name, options);
     while (true) {
-        hegel_test_case_t *raw_case = nullptr;
-        code = hegel_next_test_case(state.context, state.run, &raw_case);
-        if (code != HEGEL_OK) {
-            return engine_error(state, "Get next test case");
-        }
-        if (!raw_case) {
+        Ref<HegelTestCase> test_case = run->next();
+        if (test_case.is_null()) {
             break;
         }
-
-        Ref<HegelTestCase> tc = memnew(HegelTestCase);
-        tc->initialize(state.context, raw_case);
-        Variant returned;
-        Ref<HegelErrorLogger> logger = memnew(HegelErrorLogger);
-        OS::get_singleton()->add_logger(logger);
-        logger->start(tc.ptr());
-        if (tc->is_active()) {
-            returned = body.call(tc);
-        }
-        logger->stop();
-        OS::get_singleton()->remove_logger(logger);
-        if (tc->is_active() && returned.get_type() == Variant::BOOL && !bool(returned)) {
-            tc->fail("Property returned false");
-        }
-        if (tc->get_state() == HegelTestCase::ERROR && binding_error.is_empty()) {
-            binding_error = tc->get_failure_message();
-        }
-
-        hegel_status_t status = HEGEL_STATUS_VALID;
-        if (tc->get_state() == HegelTestCase::INVALID) {
-            status = HEGEL_STATUS_INVALID;
-        } else if (tc->get_state() == HegelTestCase::OVERRUN) {
-            status = HEGEL_STATUS_OVERRUN;
-        } else if (tc->get_state() == HegelTestCase::FAILED || tc->get_state() == HegelTestCase::ERROR) {
-            status = HEGEL_STATUS_INTERESTING;
-        }
-
-        String message = tc->get_failure_message();
-        CharString summary_bytes = tc->should_capture_output() ? message.utf8() : CharString();
-        CharString detail_bytes = tc->should_capture_detail() ? message.utf8() : CharString();
-        String origin_text = tc->get_failure_origin().is_empty() ? name : tc->get_failure_origin();
-        CharString origin_bytes = origin_text.utf8();
-        hegel_string_t origin_string = borrowed(origin_bytes);
-        hegel_string_t summary_string = borrowed(summary_bytes);
-        hegel_string_t detail_string = borrowed(detail_bytes);
-        const hegel_string_t *origin = status == HEGEL_STATUS_INTERESTING ? &origin_string : nullptr;
-        const hegel_string_t *summary = status == HEGEL_STATUS_INTERESTING && tc->should_capture_output() ? &summary_string : nullptr;
-        const hegel_string_t *detail = status == HEGEL_STATUS_INTERESTING && tc->should_capture_detail() ? &detail_string : nullptr;
-        code = hegel_mark_complete(state.context, raw_case, status, origin, summary, detail);
-        hegel_test_case_free(state.context, raw_case);
-        if (code != HEGEL_OK) {
-            return engine_error(state, "Complete test case");
-        }
+        Variant returned = body.call(test_case);
+        run->complete(test_case, returned);
     }
+    return run->finish();
+}
 
-    code = hegel_run_result(state.context, state.run, &state.result);
-    if (code != HEGEL_OK) {
-        return engine_error(state, "Read run result");
-    }
-    hegel_run_status_t native_status = HEGEL_RUN_STATUS_ERROR;
-    code = hegel_run_result_status(state.context, state.result, &native_status);
-    if (code != HEGEL_OK) {
-        return engine_error(state, "Read run status");
-    }
-
-    Array failures;
-    String output;
-    String message;
-    int result_status = static_cast<int>(native_status);
-    if (native_status == HEGEL_RUN_STATUS_PASSED) {
-        message = "Property passed";
-    } else if (native_status == HEGEL_RUN_STATUS_ERROR) {
-        const hegel_string_t *error = nullptr;
-        if (hegel_run_result_error(state.context, state.result, &error) != HEGEL_OK) {
-            return engine_error(state, "Read run error");
-        }
-        message = copied(error);
-    } else {
-        size_t count = 0;
-        if (hegel_run_result_failure_count(state.context, state.result, &count) != HEGEL_OK) {
-            return engine_error(state, "Read failure count");
-        }
-        message = "Property failed with " + String::num_int64(count) + " distinct failure(s)";
-        for (size_t i = 0; i < count; i++) {
-            hegel_failure_t *failure = nullptr;
-            if (hegel_run_result_failure(state.context, state.result, i, &failure) != HEGEL_OK) {
-                return engine_error(state, "Read failure");
-            }
-            Dictionary data;
-            bool read = read_failure(state, failure, data);
-            hegel_failure_free(state.context, failure);
-            if (!read) {
-                return engine_error(state, "Read failure data");
-            }
-            failures.append(data);
-            if (!output.is_empty()) {
-                output += "\n\n";
-            }
-            output += String(data["output"]);
-            String diagnostic = data["diagnostic"];
-            if (!diagnostic.is_empty()) {
-                output += (output.is_empty() ? "" : "\n") + diagnostic;
-            }
-        }
-    }
-
-    if (!replay.is_empty() && native_status == HEGEL_RUN_STATUS_PASSED) {
-        result_status = HegelResult::ERROR;
-        message = "The reproduction blob did not reproduce a failure";
-    }
-    if (!binding_error.is_empty()) {
-        result_status = HegelResult::ERROR;
-        message = binding_error;
-    }
-
-    if (native_status == HEGEL_RUN_STATUS_FAILED) {
-        UtilityFunctions::print("Hegel failure: " + name);
-        if (!output.is_empty()) {
-            UtilityFunctions::print(output);
-        }
-        bool print_blob = true;
-        hegel_settings_get_print_blob(state.context, state.settings, &print_blob);
-        if (print_blob) {
-            for (int i = 0; i < failures.size(); i++) {
-                String blob = Dictionary(failures[i]).get("blob", "");
-                if (!blob.is_empty()) {
-                    UtilityFunctions::print("Reproduce with --replay=" + blob);
-                }
-            }
-        }
-    }
-
-    Ref<HegelResult> result = memnew(HegelResult);
-    result->set_result(result_status, message, output, failures);
-    return result;
+Ref<HegelRun> Hegel::start(const String &name, const Dictionary &options) {
+    Ref<HegelRun> run = memnew(HegelRun);
+    run->start(name, options);
+    return run;
 }
 
 Ref<HegelGenerator> Hegel::integers(int64_t minimum, int64_t maximum) {

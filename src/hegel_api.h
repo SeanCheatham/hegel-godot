@@ -12,6 +12,8 @@
 
 namespace godot {
 
+class HegelRun;
+
 class Hegel : public Object {
     GDCLASS(Hegel, Object)
 
@@ -20,6 +22,7 @@ protected:
 
 public:
     static Ref<HegelResult> run(const String &name, const Callable &body, const Dictionary &options = Dictionary());
+    static Ref<HegelRun> start(const String &name, const Dictionary &options = Dictionary());
     static String version();
 
     static Ref<HegelGenerator> integers(int64_t minimum = INT64_MIN, int64_t maximum = INT64_MAX);
