@@ -17,9 +17,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: macOS arm64, os: macos-latest, platform: macos, architecture: arm64}
-          - {name: Linux x86_64, os: ubuntu-latest, platform: linux, architecture: amd64}
-          - {name: Windows x86_64, os: windows-latest, platform: windows, architecture: amd64}
+          - {name: macOS arm64, os: macos-latest, platform: macos, architecture: arm64, build_jobs: 2}
+          - {name: Linux x86_64, os: ubuntu-latest, platform: linux, architecture: amd64, build_jobs: 4}
+          - {name: Windows x86_64, os: windows-latest, platform: windows, architecture: amd64, build_jobs: 4}
     steps:
       - uses: actions/checkout@v4
       - uses: chickensoft-games/setup-godot@v2
@@ -31,7 +31,7 @@ jobs:
         shell: bash
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-          cmake --build build --parallel --config Release
+          cmake --build build --parallel "${{ matrix.build_jobs }}" --config Release
       - name: Test
         shell: bash
         run: python scripts/check_tests.py --godot "$GODOT"
