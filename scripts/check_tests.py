@@ -17,6 +17,10 @@ def resolve_godot(godot: str) -> str:
     return str(Path(executable).resolve()) if executable else godot
 
 
+def has_load_errors(output: str) -> bool:
+    return any(line.startswith("ERROR:") or "Parse Error:" in line for line in output.splitlines())
+
+
 def run(godot: str, name: str, script: str, expected: int, arguments: list[str]) -> bool:
     command = [godot, "--headless", "--path", str(ROOT), "--quit-after", "10000", "--script", script]
     if arguments:
@@ -28,6 +32,10 @@ def run(godot: str, name: str, script: str, expected: int, arguments: list[str])
                             stderr=subprocess.STDOUT, text=True, timeout=180)
     if result.returncode != expected:
         print(f"FAIL {name}: expected exit code {expected}, got {result.returncode}")
+        print(result.stdout)
+        return False
+    if expected == 0 and has_load_errors(result.stdout):
+        print(f"FAIL {name}: unexpected Godot errors")
         print(result.stdout)
         return False
     print(f"PASS {name}")
@@ -46,6 +54,10 @@ def main() -> int:
                           cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
     if scan.returncode != 0:
         print(f"FAIL Godot resource scan: exit code {scan.returncode}")
+        print(scan.stdout)
+        return 1
+    if has_load_errors(scan.stdout):
+        print("FAIL Godot resource scan: unexpected Godot errors")
         print(scan.stdout)
         return 1
     print("PASS Godot resource scan")
