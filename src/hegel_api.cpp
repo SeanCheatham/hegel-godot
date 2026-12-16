@@ -45,15 +45,26 @@ void Hegel::_bind_methods() {
     ClassDB::bind_static_method("Hegel", D_METHOD("sampled_from", "values"), &Hegel::sampled_from);
     ClassDB::bind_static_method("Hegel", D_METHOD("just", "value"), &Hegel::just);
     ClassDB::bind_static_method("Hegel", D_METHOD("arrays", "elements", "min_size", "max_size"), &Hegel::arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("unique_arrays", "elements", "min_size", "max_size", "key"), &Hegel::unique_arrays, DEFVAL(0), DEFVAL(100), DEFVAL(Callable()));
     ClassDB::bind_static_method("Hegel", D_METHOD("dictionaries", "keys", "values", "min_size", "max_size"), &Hegel::dictionaries, DEFVAL(0), DEFVAL(100));
     ClassDB::bind_static_method("Hegel", D_METHOD("optional", "source", "probability"), &Hegel::optional, DEFVAL(0.5));
     ClassDB::bind_static_method("Hegel", D_METHOD("one_of", "generators"), &Hegel::one_of);
     ClassDB::bind_static_method("Hegel", D_METHOD("map", "source", "function"), &Hegel::map);
+    ClassDB::bind_static_method("Hegel", D_METHOD("flat_map", "source", "function"), &Hegel::flat_map);
     ClassDB::bind_static_method("Hegel", D_METHOD("filter", "source", "predicate"), &Hegel::filter);
     ClassDB::bind_static_method("Hegel", D_METHOD("composite", "function"), &Hegel::composite);
     ClassDB::bind_static_method("Hegel", D_METHOD("vector2", "components"), &Hegel::vector2);
     ClassDB::bind_static_method("Hegel", D_METHOD("vector3", "components"), &Hegel::vector3);
     ClassDB::bind_static_method("Hegel", D_METHOD("color", "components"), &Hegel::color);
+    ClassDB::bind_static_method("Hegel", D_METHOD("from_regex", "pattern", "fullmatch"), &Hegel::from_regex, DEFVAL(true));
+    ClassDB::bind_static_method("Hegel", D_METHOD("emails"), &Hegel::emails);
+    ClassDB::bind_static_method("Hegel", D_METHOD("urls"), &Hegel::urls);
+    ClassDB::bind_static_method("Hegel", D_METHOD("domains", "max_length"), &Hegel::domains, DEFVAL(255));
+    ClassDB::bind_static_method("Hegel", D_METHOD("ip_addresses", "version"), &Hegel::ip_addresses, DEFVAL(0));
+    ClassDB::bind_static_method("Hegel", D_METHOD("uuids", "version"), &Hegel::uuids, DEFVAL(0));
+    ClassDB::bind_static_method("Hegel", D_METHOD("dates", "minimum", "maximum"), &Hegel::dates, DEFVAL(Dictionary()), DEFVAL(Dictionary()));
+    ClassDB::bind_static_method("Hegel", D_METHOD("times", "minimum", "maximum", "precision"), &Hegel::times, DEFVAL(Dictionary()), DEFVAL(Dictionary()), DEFVAL(3));
+    ClassDB::bind_static_method("Hegel", D_METHOD("datetimes", "minimum", "maximum", "precision"), &Hegel::datetimes, DEFVAL(Dictionary()), DEFVAL(Dictionary()), DEFVAL(3));
 }
 
 String Hegel::version() {
@@ -144,6 +155,16 @@ Ref<HegelGenerator> Hegel::arrays(const Ref<HegelGenerator> &elements, int64_t m
     return generator;
 }
 
+Ref<HegelGenerator> Hegel::unique_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size, const Callable &key) {
+    ERR_FAIL_COND_V(!valid_sizes(min_size, max_size), Ref<HegelGenerator>());
+    Ref<HegelGenerator> generator = single_child(HegelGenerator::UNIQUE_ARRAY, "hegel.unique_lists", elements);
+    if (generator.is_valid()) {
+        generator->set_size_bounds(min_size, max_size);
+        generator->set_function(key);
+    }
+    return generator;
+}
+
 Ref<HegelGenerator> Hegel::dictionaries(const Ref<HegelGenerator> &keys, const Ref<HegelGenerator> &values, int64_t min_size, int64_t max_size) {
     ERR_FAIL_COND_V(!valid_sizes(min_size, max_size), Ref<HegelGenerator>());
     ERR_FAIL_COND_V_MSG(keys.is_null() || values.is_null(), Ref<HegelGenerator>(), "Key and value generators are required");
@@ -184,6 +205,15 @@ Ref<HegelGenerator> Hegel::map(const Ref<HegelGenerator> &source, const Callable
     return generator;
 }
 
+Ref<HegelGenerator> Hegel::flat_map(const Ref<HegelGenerator> &source, const Callable &function) {
+    ERR_FAIL_COND_V_MSG(!function.is_valid(), Ref<HegelGenerator>(), "A valid flat_map Callable is required");
+    Ref<HegelGenerator> generator = single_child(HegelGenerator::FLAT_MAP, "hegel.flat_map", source);
+    if (generator.is_valid()) {
+        generator->set_function(function);
+    }
+    return generator;
+}
+
 Ref<HegelGenerator> Hegel::filter(const Ref<HegelGenerator> &source, const Callable &predicate) {
     ERR_FAIL_COND_V_MSG(!predicate.is_valid(), Ref<HegelGenerator>(), "A valid filter Callable is required");
     Ref<HegelGenerator> generator = single_child(HegelGenerator::FILTER, "hegel.filter", source);
@@ -210,4 +240,82 @@ Ref<HegelGenerator> Hegel::vector3(const Ref<HegelGenerator> &components) {
 
 Ref<HegelGenerator> Hegel::color(const Ref<HegelGenerator> &components) {
     return single_child(HegelGenerator::COLOR, "hegel.color", components);
+}
+
+Ref<HegelGenerator> Hegel::from_regex(const String &pattern, bool fullmatch) {
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::REGEX, "hegel.from_regex");
+    generator->set_text(pattern);
+    generator->set_flag(fullmatch);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::emails() {
+    return HegelGenerator::create(HegelGenerator::EMAIL, "hegel.emails");
+}
+
+Ref<HegelGenerator> Hegel::urls() {
+    return HegelGenerator::create(HegelGenerator::URL, "hegel.urls");
+}
+
+Ref<HegelGenerator> Hegel::domains(int64_t max_length) {
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::DOMAIN_NAME, "hegel.domains");
+    generator->set_integer_bounds(max_length, max_length);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::ip_addresses(int64_t version) {
+    ERR_FAIL_COND_V_MSG(version != 0 && version != 4 && version != 6, Ref<HegelGenerator>(), "IP version must be 0, 4, or 6");
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::IP_ADDRESS, "hegel.ip_addresses");
+    generator->set_integer_bounds(version, version);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::uuids(int64_t version) {
+    ERR_FAIL_COND_V_MSG(version < 0 || version > 8, Ref<HegelGenerator>(), "UUID version must be 0 or between 1 and 8");
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::UUID, "hegel.uuids");
+    generator->set_integer_bounds(version, version);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::dates(const Dictionary &minimum, const Dictionary &maximum) {
+    Dictionary max = maximum;
+    if (max.is_empty()) {
+        max["year"] = 9999;
+        max["month"] = 12;
+        max["day"] = 31;
+    }
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::DATE, "hegel.dates");
+    generator->set_bounds(minimum, max);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::times(const Dictionary &minimum, const Dictionary &maximum, int64_t precision) {
+    Dictionary max = maximum;
+    if (max.is_empty()) {
+        max["hour"] = 23;
+        max["minute"] = 59;
+        max["second"] = 59;
+        max["nanosecond"] = 999999999;
+    }
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::TIME, "hegel.times");
+    generator->set_bounds(minimum, max);
+    generator->set_precision(precision);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::datetimes(const Dictionary &minimum, const Dictionary &maximum, int64_t precision) {
+    Dictionary max = maximum;
+    if (max.is_empty()) {
+        max["year"] = 9999;
+        max["month"] = 12;
+        max["day"] = 31;
+        max["hour"] = 23;
+        max["minute"] = 59;
+        max["second"] = 59;
+        max["nanosecond"] = 999999999;
+    }
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::DATETIME, "hegel.datetimes");
+    generator->set_bounds(minimum, max);
+    generator->set_precision(precision);
+    return generator;
 }

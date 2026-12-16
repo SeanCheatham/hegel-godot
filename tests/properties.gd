@@ -1,4 +1,4 @@
-extends RefCounted
+extends "res://addons/hegel/hegel_scene_suite.gd"
 
 func hegel_options() -> Dictionary:
 	return {"test_cases": 10, "database": "disabled", "print_blob": false}
@@ -10,6 +10,114 @@ func test_async_property(tc: HegelTestCase) -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	await tree.process_frame
 	tc.check_true(is_instance_valid(tree), "An async property must resume on the SceneTree")
+
+func test_flat_map(tc: HegelTestCase) -> void:
+	var generator := Hegel.flat_map(Hegel.integers(0, 5), func(value: int) -> HegelGenerator:
+		return Hegel.arrays(Hegel.just(value), 1, 3)
+	)
+	var values: Array = tc.draw(generator)
+	tc.check_true(values.size() >= 1 and values.size() <= 3)
+	for value in values:
+		tc.check_equal(value, values[0])
+
+func test_unique_arrays(tc: HegelTestCase) -> void:
+	var generated: Variant = tc.draw(Hegel.unique_arrays(Hegel.integers(0, 20), 5, 8))
+	if not tc.is_active():
+		return
+	var values: Array = generated
+	var seen := {}
+	for value in values:
+		tc.check_false(seen.has(value), "Unique arrays must not repeat values")
+		seen[value] = true
+	tc.check_equal(values.size(), seen.size())
+
+func test_string_formats(tc: HegelTestCase) -> void:
+	var matched_value: Variant = tc.draw(Hegel.from_regex("[a-c]{2,5}"))
+	var email_value: Variant = tc.draw(Hegel.emails())
+	var url_value: Variant = tc.draw(Hegel.urls())
+	var domain_value: Variant = tc.draw(Hegel.domains())
+	if not tc.is_active():
+		return
+	var matched: String = matched_value
+	var email: String = email_value
+	var url: String = url_value
+	var domain: String = domain_value
+	var expression := RegEx.create_from_string("^[a-c]{2,5}$")
+	tc.check_true(expression.search(matched) != null, matched)
+	tc.check_true(email.contains("@"), email)
+	tc.check_true(url.begins_with("http"), url)
+	tc.check_true(domain.length() <= 255 and domain.contains("."), domain)
+
+func test_network_values(tc: HegelTestCase) -> void:
+	var ipv4_value: Variant = tc.draw(Hegel.ip_addresses(4))
+	var ipv6_value: Variant = tc.draw(Hegel.ip_addresses(6))
+	var uuid_value: Variant = tc.draw(Hegel.uuids())
+	if not tc.is_active():
+		return
+	var ipv4: String = ipv4_value
+	var ipv6: String = ipv6_value
+	var uuid: String = uuid_value
+	tc.note("UUID group lengths: %s" % [Array(uuid.split("-")).map(func(part: String): return part.length())])
+	tc.check_true(ipv4.is_valid_ip_address(), ipv4)
+	tc.check_true(ipv6.is_valid_ip_address(), ipv6)
+	tc.check_equal(uuid.length(), 36)
+	tc.check_equal(uuid.count("-"), 4)
+
+func test_dates_and_times(tc: HegelTestCase) -> void:
+	var date: Dictionary = tc.draw(Hegel.dates({"year": 2020, "month": 2, "day": 1}, {"year": 2020, "month": 3, "day": 1}))
+	var time: Dictionary = tc.draw(Hegel.times())
+	var datetime: Dictionary = tc.draw(Hegel.datetimes({"year": 2024, "month": 1, "day": 1}, {"year": 2024, "month": 12, "day": 31, "hour": 23, "minute": 59, "second": 59}))
+	tc.check_equal(date.year, 2020)
+	tc.check_true(date.month in [2, 3])
+	tc.check_true(time.hour >= 0 and time.hour <= 23)
+	tc.check_equal(time.nanosecond, 0)
+	tc.check_equal(datetime.year, 2024)
+	tc.check_true(datetime.has("hour") and datetime.has("day"))
+
+func test_nodes_and_signals(tc: HegelTestCase) -> void:
+	var node := Node.new()
+	add_node(node)
+	node.add_user_signal("generated")
+	var received: Array[int] = []
+	node.connect("generated", func(value: int) -> void: received.append(value))
+	var value: int = tc.draw(Hegel.integers())
+	node.emit_signal("generated", value)
+	tc.check_equal(received, [value])
+	tc.check_equal(node.get_parent(), scene_root)
+
+func test_physics(tc: HegelTestCase) -> void:
+	var speed: float = tc.draw(Hegel.floats(1.0, 100.0))
+	var body := RigidBody2D.new()
+	body.gravity_scale = 0.0
+	body.linear_velocity = Vector2(speed, 0.0)
+	add_node(body)
+	await physics_frames(2)
+	tc.check_true(body.position.x > 0.0, "A moving body must advance during physics frames")
+
+func test_simulated_controller_packet(tc: HegelTestCase) -> void:
+	var packet := {
+		"t": "in",
+		"seq": tc.draw(Hegel.integers(0, 1000000)),
+		"device": tc.draw(Hegel.text(1, 12, "abc")),
+	}
+	var receiver := PacketPeerUDP.new()
+	var sender := PacketPeerUDP.new()
+	tc.check_equal(receiver.bind(0, "127.0.0.1"), OK)
+	tc.check_equal(sender.bind(0, "127.0.0.1"), OK)
+	sender.set_dest_address("127.0.0.1", receiver.get_local_port())
+	tc.check_equal(sender.put_packet(JSON.stringify(packet).to_utf8_buffer()), OK)
+	for _attempt in 10:
+		if receiver.get_available_packet_count() > 0:
+			break
+		await process_frames()
+	tc.check_true(receiver.get_available_packet_count() > 0, "The local UDP packet must arrive")
+	if receiver.get_available_packet_count() > 0:
+		var decoded: Variant = JSON.parse_string(receiver.get_packet().get_string_from_utf8())
+		tc.check_equal(decoded.t, packet.t)
+		tc.check_equal(decoded.device, packet.device)
+		tc.check_equal(int(decoded.seq), packet.seq)
+	receiver.close()
+	sender.close()
 
 func test_assertion_helpers(tc: HegelTestCase) -> void:
 	tc.check_true(true)

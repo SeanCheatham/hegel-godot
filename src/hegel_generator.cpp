@@ -10,11 +10,56 @@
 
 #include <cfloat>
 #include <cstring>
-#include <limits>
 
 #include "hegel_test_case.h"
 
 using namespace godot;
+
+namespace {
+
+String hexadecimal(uint64_t value, int width) {
+    String digits = String::num_int64(value, 16);
+    while (digits.length() < width) {
+        digits = String("0") + digits;
+    }
+    return digits;
+}
+
+hegel_string_t borrowed(const CharString &string) {
+    return {string.get_data(), static_cast<size_t>(string.length())};
+}
+
+hegel_date_t date_value(const Dictionary &value) {
+    return {static_cast<int32_t>(int64_t(value.get("year", 1))),
+        static_cast<uint8_t>(int64_t(value.get("month", 1))),
+        static_cast<uint8_t>(int64_t(value.get("day", 1)))};
+}
+
+hegel_time_t time_value(const Dictionary &value) {
+    return {static_cast<uint8_t>(int64_t(value.get("hour", 0))),
+        static_cast<uint8_t>(int64_t(value.get("minute", 0))),
+        static_cast<uint8_t>(int64_t(value.get("second", 0))),
+        static_cast<uint32_t>(int64_t(value.get("nanosecond", 0)))};
+}
+
+Dictionary date_dictionary(const hegel_date_t &value) {
+    Dictionary result;
+    result["year"] = value.year;
+    result["month"] = value.month;
+    result["day"] = value.day;
+    return result;
+}
+
+Dictionary time_dictionary(const hegel_time_t &value) {
+    Dictionary result;
+    result["hour"] = value.hour;
+    result["minute"] = value.minute;
+    result["second"] = value.second;
+    result["nanosecond"] = value.nanosecond;
+    return result;
+}
+
+}
 
 void HegelGenerator::_bind_methods() {
 }
@@ -79,6 +124,19 @@ void HegelGenerator::set_function(const Callable &p_function) {
     function = p_function;
 }
 
+void HegelGenerator::set_flag(bool p_flag) {
+    flag = p_flag;
+}
+
+void HegelGenerator::set_precision(int p_precision) {
+    precision = p_precision;
+}
+
+void HegelGenerator::set_bounds(const Dictionary &p_minimum, const Dictionary &p_maximum) {
+    first_bounds = p_minimum;
+    second_bounds = p_maximum;
+}
+
 HegelGenerator::Kind HegelGenerator::get_kind() const {
     return kind;
 }
@@ -113,7 +171,22 @@ bool HegelGenerator::draw_components(HegelTestCase &tc, Variant &out, int count)
     return true;
 }
 
-bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out, bool dictionary) {
+bool HegelGenerator::draw_string(HegelTestCase &tc, hegel_string_generator_t *generator, Variant &out) {
+    hegel_owned_string_t generated = {nullptr, 0};
+    hegel_result_t result = hegel_generate_string(tc.context, tc.test_case, generator, &generated);
+    if (!tc.handle_result(result)) {
+        hegel_string_generator_free(tc.context, generator);
+        return false;
+    }
+    out = String::utf8(generated.data, generated.len);
+    tc.handle_result(hegel_owned_string_free(tc.context, &generated));
+    tc.handle_result(hegel_string_generator_free(tc.context, generator));
+    return tc.is_active();
+}
+
+bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out) {
+    bool dictionary = kind == DICTIONARY;
+    bool unique = kind == UNIQUE_ARRAY;
     hegel_collection_t *collection = nullptr;
     hegel_result_t result = hegel_new_collection(tc.context, tc.test_case, min_integer, max_integer, &collection);
     if (!tc.handle_result(result)) {
@@ -122,6 +195,7 @@ bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out, bool dicti
 
     Array array;
     Dictionary map;
+    Dictionary seen;
     while (tc.is_active()) {
         bool more = false;
         result = hegel_collection_more(tc.context, tc.test_case, collection, &more);
@@ -137,6 +211,18 @@ bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out, bool dicti
         if (!first_generator->draw(tc, first)) {
             break;
         }
+        if (unique) {
+            Variant key = function.is_valid() ? function.call(first) : first;
+            if (seen.has(key)) {
+                if (!tc.handle_result(hegel_collection_reject(tc.context, tc.test_case, collection, nullptr))) {
+                    break;
+                }
+                continue;
+            }
+            seen[key] = true;
+            array.append(first);
+            continue;
+        }
         if (!dictionary) {
             array.append(first);
             continue;
@@ -148,8 +234,7 @@ bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out, bool dicti
             break;
         }
         if (map.has(first)) {
-            hegel_result_t rejected = hegel_collection_reject(tc.context, tc.test_case, collection, nullptr);
-            if (!tc.handle_result(rejected)) {
+            if (!tc.handle_result(hegel_collection_reject(tc.context, tc.test_case, collection, nullptr))) {
                 break;
             }
         } else {
@@ -197,23 +282,30 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             const hegel_string_t *categories = text.is_empty() ? nullptr : &include;
             const hegel_string_t *excluded_categories = text.is_empty() ? &excluded : nullptr;
             size_t excluded_count = text.is_empty() ? 1 : 0;
-            hegel_string_generator_t *string_generator = nullptr;
+            hegel_string_generator_t *generator = nullptr;
             result = hegel_string_generator_text(tc.context, min_integer, max_integer, &codec,
                     0, UINT32_MAX, categories, 0, excluded_categories, excluded_count,
-                    include, exclude, &string_generator);
-            if (!tc.handle_result(result)) {
-                return false;
+                    include, exclude, &generator);
+            return tc.handle_result(result) && draw_string(tc, generator, out);
+        }
+        case REGEX: {
+            CharString pattern = text.utf8();
+            hegel_string_generator_t *generator = nullptr;
+            result = hegel_string_generator_regex(tc.context, borrowed(pattern), flag, nullptr, &generator);
+            return tc.handle_result(result) && draw_string(tc, generator, out);
+        }
+        case EMAIL:
+        case URL:
+        case DOMAIN_NAME: {
+            hegel_string_generator_t *generator = nullptr;
+            if (kind == EMAIL) {
+                result = hegel_string_generator_email(tc.context, &generator);
+            } else if (kind == URL) {
+                result = hegel_string_generator_url(tc.context, &generator);
+            } else {
+                result = hegel_string_generator_domain(tc.context, min_integer, &generator);
             }
-            hegel_owned_string_t generated = {nullptr, 0};
-            result = hegel_generate_string(tc.context, tc.test_case, string_generator, &generated);
-            if (!tc.handle_result(result)) {
-                hegel_string_generator_free(tc.context, string_generator);
-                return false;
-            }
-            out = String::utf8(generated.data, generated.len);
-            tc.handle_result(hegel_owned_string_free(tc.context, &generated));
-            tc.handle_result(hegel_string_generator_free(tc.context, string_generator));
-            return tc.is_active();
+            return tc.handle_result(result) && draw_string(tc, generator, out);
         }
         case BINARY: {
             hegel_generate_bytes_result_t generated = {nullptr, 0};
@@ -242,9 +334,9 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             out = constant;
             return true;
         case ARRAY:
-            return draw_collection(tc, out, false);
+        case UNIQUE_ARRAY:
         case DICTIONARY:
-            return draw_collection(tc, out, true);
+            return draw_collection(tc, out);
         case OPTIONAL: {
             bool present = false;
             result = hegel_generate_boolean(tc.context, tc.test_case, probability, false, false, &present);
@@ -275,6 +367,19 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             }
             out = function.call(value);
             return true;
+        }
+        case FLAT_MAP: {
+            Variant value;
+            Ref<HegelGenerator> source = children[0];
+            if (!source->draw(tc, value)) {
+                return false;
+            }
+            Ref<HegelGenerator> next = function.call(value);
+            if (next.is_null()) {
+                tc.capture_failure("flat_map must return a generator", "hegel.flat_map");
+                return false;
+            }
+            return next->draw(tc, out);
         }
         case FILTER: {
             Ref<HegelGenerator> source = children[0];
@@ -308,6 +413,84 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             return draw_components(tc, out, 3);
         case COLOR:
             return draw_components(tc, out, 4);
+        case IP_ADDRESS: {
+            int version = min_integer;
+            if (version == 0) {
+                bool ipv6 = false;
+                if (!tc.handle_result(hegel_generate_boolean(tc.context, tc.test_case, 0.5, false, false, &ipv6))) {
+                    return false;
+                }
+                version = ipv6 ? 6 : 4;
+            }
+            uint8_t bytes[16] = {};
+            int count = version == 4 ? 4 : 16;
+            result = version == 4 ? hegel_generate_ipv4(tc.context, tc.test_case, bytes)
+                                  : hegel_generate_ipv6(tc.context, tc.test_case, bytes);
+            if (!tc.handle_result(result)) {
+                return false;
+            }
+            PackedStringArray parts;
+            if (version == 4) {
+                for (int i = 0; i < count; i++) {
+                    parts.append(String::num_int64(bytes[i]));
+                }
+                out = String(".").join(parts);
+            } else {
+                for (int i = 0; i < count; i += 2) {
+                    parts.append(hexadecimal((bytes[i] << 8) | bytes[i + 1], 4));
+                }
+                out = String(":").join(parts);
+            }
+            return true;
+        }
+        case UUID: {
+            uint8_t bytes[16] = {};
+            bool has_version = min_integer != 0;
+            result = hegel_generate_uuid(tc.context, tc.test_case, min_integer, has_version, bytes);
+            if (!tc.handle_result(result)) {
+                return false;
+            }
+            String value;
+            for (int i = 0; i < 16; i++) {
+                value += hexadecimal(bytes[i], 2);
+                if (i == 3 || i == 5 || i == 7 || i == 9) {
+                    value += "-";
+                }
+            }
+            out = value;
+            return true;
+        }
+        case DATE: {
+            hegel_date_t value = {};
+            result = hegel_generate_date(tc.context, tc.test_case, date_value(first_bounds), date_value(second_bounds), nullptr, &value);
+            if (!tc.handle_result(result)) {
+                return false;
+            }
+            out = date_dictionary(value);
+            return true;
+        }
+        case TIME: {
+            hegel_time_t value = {};
+            result = hegel_generate_time(tc.context, tc.test_case, time_value(first_bounds), time_value(second_bounds), precision, &value);
+            if (!tc.handle_result(result)) {
+                return false;
+            }
+            out = time_dictionary(value);
+            return true;
+        }
+        case DATETIME: {
+            hegel_datetime_t minimum = {date_value(first_bounds), time_value(first_bounds)};
+            hegel_datetime_t maximum = {date_value(second_bounds), time_value(second_bounds)};
+            hegel_datetime_t value = {};
+            result = hegel_generate_datetime(tc.context, tc.test_case, minimum, maximum, precision, &value);
+            if (!tc.handle_result(result)) {
+                return false;
+            }
+            Dictionary dictionary = date_dictionary(value.date);
+            dictionary.merge(time_dictionary(value.time));
+            out = dictionary;
+            return true;
+        }
     }
     return false;
 }

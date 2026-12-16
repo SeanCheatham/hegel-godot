@@ -33,15 +33,26 @@ public:
     static Ref<HegelGenerator> sampled_from(const Array &values);
     static Ref<HegelGenerator> just(const Variant &value);
     static Ref<HegelGenerator> arrays(const Ref<HegelGenerator> &elements, int64_t min_size = 0, int64_t max_size = 100);
+    static Ref<HegelGenerator> unique_arrays(const Ref<HegelGenerator> &elements, int64_t min_size = 0, int64_t max_size = 100, const Callable &key = Callable());
     static Ref<HegelGenerator> dictionaries(const Ref<HegelGenerator> &keys, const Ref<HegelGenerator> &values, int64_t min_size = 0, int64_t max_size = 100);
     static Ref<HegelGenerator> optional(const Ref<HegelGenerator> &source, double probability = 0.5);
     static Ref<HegelGenerator> one_of(const Array &generators);
     static Ref<HegelGenerator> map(const Ref<HegelGenerator> &source, const Callable &function);
+    static Ref<HegelGenerator> flat_map(const Ref<HegelGenerator> &source, const Callable &function);
     static Ref<HegelGenerator> filter(const Ref<HegelGenerator> &source, const Callable &predicate);
     static Ref<HegelGenerator> composite(const Callable &function);
     static Ref<HegelGenerator> vector2(const Ref<HegelGenerator> &components);
     static Ref<HegelGenerator> vector3(const Ref<HegelGenerator> &components);
     static Ref<HegelGenerator> color(const Ref<HegelGenerator> &components);
+    static Ref<HegelGenerator> from_regex(const String &pattern, bool fullmatch = true);
+    static Ref<HegelGenerator> emails();
+    static Ref<HegelGenerator> urls();
+    static Ref<HegelGenerator> domains(int64_t max_length = 255);
+    static Ref<HegelGenerator> ip_addresses(int64_t version = 0);
+    static Ref<HegelGenerator> uuids(int64_t version = 0);
+    static Ref<HegelGenerator> dates(const Dictionary &minimum = Dictionary(), const Dictionary &maximum = Dictionary());
+    static Ref<HegelGenerator> times(const Dictionary &minimum = Dictionary(), const Dictionary &maximum = Dictionary(), int64_t precision = 3);
+    static Ref<HegelGenerator> datetimes(const Dictionary &minimum = Dictionary(), const Dictionary &maximum = Dictionary(), int64_t precision = 3);
 };
 
 }

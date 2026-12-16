@@ -4,8 +4,11 @@
 #include <godot_cpp/classes/ref_counted.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/callable.hpp>
+#include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/string.hpp>
 #include <godot_cpp/variant/variant.hpp>
+
+#include <hegel.h>
 
 #include <cstdint>
 
@@ -26,15 +29,26 @@ public:
         SAMPLED,
         CONSTANT,
         ARRAY,
+        UNIQUE_ARRAY,
         DICTIONARY,
         OPTIONAL,
         ONE_OF,
         MAP,
+        FLAT_MAP,
         FILTER,
         COMPOSITE,
         VECTOR2,
         VECTOR3,
         COLOR,
+        REGEX,
+        EMAIL,
+        URL,
+        DOMAIN_NAME,
+        IP_ADDRESS,
+        UUID,
+        DATE,
+        TIME,
+        DATETIME,
     };
 
 private:
@@ -48,15 +62,20 @@ private:
     bool allow_infinity = false;
     bool exclude_min = false;
     bool exclude_max = false;
+    bool flag = false;
+    int precision = 0;
     String text;
     Variant constant;
+    Dictionary first_bounds;
+    Dictionary second_bounds;
     Array values;
     Array children;
     Callable function;
     uint64_t label = 0;
 
     bool draw_raw(HegelTestCase &tc, Variant &out);
-    bool draw_collection(HegelTestCase &tc, Variant &out, bool dictionary);
+    bool draw_string(HegelTestCase &tc, hegel_string_generator_t *generator, Variant &out);
+    bool draw_collection(HegelTestCase &tc, Variant &out);
     bool draw_components(HegelTestCase &tc, Variant &out, int count);
 
 protected:
@@ -77,6 +96,9 @@ public:
     void set_values(const Array &p_values);
     void set_children(const Array &p_children);
     void set_function(const Callable &p_function);
+    void set_flag(bool p_flag);
+    void set_precision(int p_precision);
+    void set_bounds(const Dictionary &p_minimum, const Dictionary &p_maximum);
     Kind get_kind() const;
 };
 
