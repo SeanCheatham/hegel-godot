@@ -1,4 +1,4 @@
-build/
+build*/
 .godot/
 .hegel/
 .DS_Store

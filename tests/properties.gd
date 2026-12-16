@@ -187,6 +187,34 @@ func test_returned_false_is_captured(tc: HegelTestCase) -> void:
 	tc.check_equal(result.status, HegelResult.FAILED)
 	tc.check_true(result.output.contains("Property returned false"), result.output)
 
+func test_invalid_engine_setting(tc: HegelTestCase) -> void:
+	var result := Hegel.run("invalid_setting", func(_context: HegelTestCase) -> void:
+		pass
+	, {"test_cases": 0, "database": "disabled"})
+	tc.check_equal(result.status, HegelResult.ERROR)
+	tc.check_false(result.message.is_empty())
+
+func test_explicit_rejection(tc: HegelTestCase) -> void:
+	var value: Variant = tc.draw(Hegel.integers(0, 100))
+	if not tc.is_active() or not tc.assume(value % 2 == 0):
+		return
+	tc.check_equal(value % 2, 0)
+
+func test_shrinking_and_replay(tc: HegelTestCase) -> void:
+	var property := func(context: HegelTestCase) -> void:
+		var value: int = context.draw(Hegel.integers(0, 1000000))
+		context.check(value < 25, "The value must be below 25")
+	var options := {"seed": 7, "test_cases": 1000, "database": "disabled", "print_blob": false}
+	var result := Hegel.run("shrinking", property, options)
+	tc.check_equal(result.status, HegelResult.FAILED)
+	tc.check_true(result.output.contains("draw_1 = 25"), result.output)
+	tc.check_equal(result.reproduction_blobs.size(), 1)
+	if result.reproduction_blobs.size() != 1:
+		return
+	var replay := Hegel.run("shrinking", property, {"replay": result.reproduction_blobs[0], "database": "disabled", "print_blob": false})
+	tc.check_equal(replay.status, HegelResult.FAILED)
+	tc.check_true(replay.output.contains("draw_1 = 25"), replay.output)
+
 func test_godot_assert_is_captured(tc: HegelTestCase) -> void:
 	var result := expected_failure(func(_context: HegelTestCase) -> void:
 		assert(false, "Expected assertion")

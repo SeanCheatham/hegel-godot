@@ -1,0 +1,52 @@
+#!/usr/bin/env python3
+import argparse
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run(godot: str, name: str, script: str, expected: int, arguments: list[str]) -> bool:
+    command = [godot, "--headless", "--path", str(ROOT), "--quit-after", "10000", "--script", script]
+    if arguments:
+        command.append("--")
+        command.extend(arguments)
+    environment = os.environ.copy()
+    environment["HEGEL_DATABASE"] = "disabled"
+    result = subprocess.run(command, cwd=ROOT, env=environment, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, text=True, timeout=180)
+    if result.returncode != expected:
+        print(f"FAIL {name}: expected exit code {expected}, got {result.returncode}")
+        print(result.stdout)
+        return False
+    print(f"PASS {name}")
+    return True
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--godot", default="godot")
+    args = parser.parse_args()
+    scan = subprocess.run([args.godot, "--headless", "--path", str(ROOT), "--editor", "--quit"],
+                          cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
+    if scan.returncode != 0:
+        print(f"FAIL Godot resource scan: exit code {scan.returncode}")
+        print(scan.stdout)
+        return 1
+    print("PASS Godot resource scan")
+    checks = [
+        ("examples", "res://examples/run.gd", 0, ["--database=disabled", "--test-cases=10"]),
+        ("regression properties", "res://tests/run.gd", 0, ["--database=disabled"]),
+        ("failure exit code", "res://tests/failing.gd", 1, []),
+        ("invalid option exit code", "res://tests/invalid_options.gd", 2, ["--invalid-option"]),
+    ]
+    for check in checks:
+        if not run(args.godot, *check):
+            return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

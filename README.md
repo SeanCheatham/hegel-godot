@@ -1,0 +1,212 @@
+# Hegel for Godot
+
+Hegel for Godot provides property-based testing for GDScript. The native Hegel engine generates values, shrinks failures, saves counterexamples, and replays failures.
+
+## Requirements
+
+- Godot 4.5 or later.
+- A release archive for your operating system and processor.
+- CMake 3.22 or later, a C++17 compiler, and Rust for a source build.
+
+## Install a release
+
+1. Download the release archive for your operating system and processor.
+2. Extract `addons/hegel` into the Godot project.
+3. Open the project in Godot. Godot loads the GDExtension during the resource scan.
+4. Add `.hegel/` to `.gitignore`.
+
+The release archive contains the GDExtension and the matching native Hegel engine. The project does not need Rust after installation.
+
+## Build from source
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+godot --headless --path . --editor --quit
+```
+
+CMake downloads the pinned native Hegel engine and verifies its SHA-256 hash. Set `HEGEL_BUILD_ENGINE=ON` to fetch and build the engine source with Cargo. Set `HEGEL_ROOT` to a Hegel monorepo checkout to use that source. Set `HEGEL_LIBRARY` and `HEGEL_INCLUDE_DIR` to use an existing engine build.
+
+## Write properties
+
+Create a suite with methods that start with `test_`:
+
+```gdscript
+extends RefCounted
+
+func hegel_options() -> Dictionary:
+	return {"test_cases": 100}
+
+func test_addition(tc: HegelTestCase) -> void:
+	var left: int = tc.draw(Hegel.integers(-1000, 1000))
+	var right: int = tc.draw(Hegel.integers(-1000, 1000))
+	tc.check_equal(left + right, right + left)
+```
+
+Create a SceneTree script to run the suite:
+
+```gdscript
+extends SceneTree
+
+const Runner := preload("res://addons/hegel/hegel_test_runner.gd")
+const Properties := preload("res://tests/properties.gd")
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+func _run() -> void:
+	quit(await Runner.run(Properties.new()))
+```
+
+Run the script:
+
+```sh
+godot --headless --path . --script res://tests/run.gd
+```
+
+The runner returns exit code 0 when all properties pass, 1 when a property fails, and 2 for runner errors.
+
+## Assertions and errors
+
+Use these `HegelTestCase` methods:
+
+- `check(condition, message)`
+- `check_true(condition, message)`
+- `check_false(condition, message)`
+- `check_equal(actual, expected, message)`
+- `check_not_equal(actual, expected, message)`
+- `fail(message)`
+
+A property can also return `false` to report a failure. Hegel captures GDScript runtime errors, `push_error()`, and failed Godot `assert()` calls through the Godot logger.
+
+`assume(condition)` rejects a generated case that does not meet a precondition. A filter or an assumption can reject a draw. Check `tc.is_active()` before you use a value after a draw that can reject the case:
+
+```gdscript
+var value: Variant = tc.draw(generator)
+if not tc.is_active():
+	return
+```
+
+## Run properties asynchronously
+
+The suite runner supports `await` in properties and hooks. It also supports these optional methods:
+
+- `before_each(tc)` creates test resources.
+- `after_each(tc)` releases test resources. It runs after failures too.
+
+Extend `hegel_scene_suite.gd` to create a separate scene root for each case:
+
+```gdscript
+extends "res://addons/hegel/hegel_scene_suite.gd"
+
+func test_signal(tc: HegelTestCase) -> void:
+	var node := Node.new()
+	add_node(node)
+	await process_frames()
+	tc.check_true(is_instance_valid(node))
+```
+
+The scene helper provides `add_node()`, `instantiate()`, `process_frames()`, and `physics_frames()`.
+
+Use `Hegel.run(name, callable, options)` for a synchronous standalone property. Use the suite runner for properties that contain `await`.
+
+## Generators
+
+Primitive generators:
+
+- `integers(minimum, maximum)`
+- `floats(minimum, maximum, allow_nan, allow_infinity, exclude_min, exclude_max)`
+- `booleans(probability)`
+- `text(min_size, max_size, alphabet)`
+- `binary(min_size, max_size)`
+- `just(value)`
+- `sampled_from(values)`
+
+Collection generators:
+
+- `arrays(elements, min_size, max_size)`
+- `unique_arrays(elements, min_size, max_size, key)`
+- `dictionaries(keys, values, min_size, max_size)`
+
+Combinators:
+
+- `optional(source, probability)`
+- `one_of(generators)`
+- `map(source, function)`
+- `flat_map(source, function)`
+- `filter(source, predicate)`
+- `composite(function)`
+- `recursive(leaf, branch, max_depth, max_leaves)`
+
+Godot value generators:
+
+- `vector2(components)`
+- `vector3(components)`
+- `color(components)`
+
+Format generators:
+
+- `from_regex(pattern, fullmatch)`
+- `emails()`
+- `urls()`
+- `domains(max_length)`
+- `ip_addresses(version)` with version 0, 4, or 6
+- `uuids(version)` with version 0 for any supported version
+
+Date and time generators:
+
+- `dates(minimum, maximum)`
+- `times(minimum, maximum, precision)`
+- `datetimes(minimum, maximum, precision)`
+
+Date and time values are Dictionaries. Date fields are `year`, `month`, and `day`. Time fields are `hour`, `minute`, `second`, and `nanosecond`. An empty bound uses the full supported range.
+
+## Stateful testing
+
+Define methods that start with `rule_` and `invariant_`. Then call `tc.stateful(machine, step_count)`:
+
+```gdscript
+class Counter:
+	extends RefCounted
+	var value := 0
+
+	func rule_increment(tc: HegelTestCase) -> void:
+		value += tc.draw(Hegel.integers(1, 5))
+
+	func invariant_valid(tc: HegelTestCase) -> void:
+		tc.check_true(value >= 0)
+```
+
+Stateful rules run sequentially and synchronously. A failed assumption rejects the current rule. Invariants run on the initial state, sampled intermediate states, and the final state.
+
+## Settings
+
+Pass settings in `hegel_options()`, a method named `<property>_options()`, or command-line options. Command-line values have the highest priority.
+
+Supported command-line options:
+
+```text
+--filter=TEXT
+--test-cases=N
+--seed=N
+--database=PATH
+--replay=BLOB
+--statistics
+--quiet
+```
+
+Use `--database=disabled` to turn off saved examples. A failure report prints a replay command when `print_blob` is enabled.
+
+The options Dictionary also accepts Hegel profile and engine settings such as `profile`, `phases`, `derandomize`, `verbosity`, `print_blob`, and `suppress_health_check`.
+
+## Development checks
+
+```sh
+python3 scripts/check_tests.py --godot godot
+```
+
+The test driver builds no files. Build the GDExtension before you run it. The driver checks the examples, regression properties, expected failure exit code, and invalid-option exit code.
+
+## Releases
+
+Push a tag that starts with `v` to run `.github/workflows/release.yml`. The workflow builds and tests macOS, Linux, and Windows packages. It attaches each addon archive to the GitHub release.
