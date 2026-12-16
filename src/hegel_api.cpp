@@ -65,6 +65,7 @@ void Hegel::_bind_methods() {
     ClassDB::bind_static_method("Hegel", D_METHOD("dates", "minimum", "maximum"), &Hegel::dates, DEFVAL(Dictionary()), DEFVAL(Dictionary()));
     ClassDB::bind_static_method("Hegel", D_METHOD("times", "minimum", "maximum", "precision"), &Hegel::times, DEFVAL(Dictionary()), DEFVAL(Dictionary()), DEFVAL(3));
     ClassDB::bind_static_method("Hegel", D_METHOD("datetimes", "minimum", "maximum", "precision"), &Hegel::datetimes, DEFVAL(Dictionary()), DEFVAL(Dictionary()), DEFVAL(3));
+    ClassDB::bind_static_method("Hegel", D_METHOD("recursive", "leaf", "branch", "max_depth", "max_leaves"), &Hegel::recursive, DEFVAL(32), DEFVAL(100));
 }
 
 String Hegel::version() {
@@ -317,5 +318,14 @@ Ref<HegelGenerator> Hegel::datetimes(const Dictionary &minimum, const Dictionary
     Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::DATETIME, "hegel.datetimes");
     generator->set_bounds(minimum, max);
     generator->set_precision(precision);
+    return generator;
+}
+
+Ref<HegelGenerator> Hegel::recursive(const Ref<HegelGenerator> &leaf, const Callable &branch, int64_t max_depth, int64_t max_leaves) {
+    ERR_FAIL_COND_V_MSG(leaf.is_null() || !branch.is_valid(), Ref<HegelGenerator>(), "A leaf generator and branch Callable are required");
+    ERR_FAIL_COND_V_MSG(max_depth < 0 || max_leaves < 0, Ref<HegelGenerator>(), "Recursive limits must be non-negative");
+    Ref<HegelGenerator> generator = single_child(HegelGenerator::RECURSIVE, "hegel.recursive", leaf);
+    generator->set_function(branch);
+    generator->set_integer_bounds(max_depth, max_leaves);
     return generator;
 }

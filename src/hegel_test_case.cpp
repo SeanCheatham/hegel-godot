@@ -1,6 +1,7 @@
 #include "hegel_test_case.h"
 
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/char_string.hpp>
 
 #include "hegel_generator.h"
@@ -20,12 +21,14 @@ void HegelTestCase::_bind_methods() {
     ClassDB::bind_method(D_METHOD("event", "label"), &HegelTestCase::event);
     ClassDB::bind_method(D_METHOD("event_value", "label", "value"), &HegelTestCase::event_value);
     ClassDB::bind_method(D_METHOD("target", "value", "label"), &HegelTestCase::target, DEFVAL(""));
+    ClassDB::bind_method(D_METHOD("stateful", "machine", "step_count"), &HegelTestCase::stateful, DEFVAL(50));
     ClassDB::bind_method(D_METHOD("is_active"), &HegelTestCase::is_active);
     ClassDB::bind_method(D_METHOD("get_failure_message"), &HegelTestCase::get_failure_message);
 
     BIND_CONSTANT(ACTIVE);
     BIND_CONSTANT(INVALID);
     BIND_CONSTANT(OVERRUN);
+    BIND_CONSTANT(RETRY);
     BIND_CONSTANT(FAILED);
     BIND_CONSTANT(ERROR);
 }
@@ -135,6 +138,13 @@ void HegelTestCase::capture_failure(const String &message, const String &origin)
     failure_origin = origin;
 }
 
+void HegelTestCase::usage_error(const String &message) {
+    if (state == ACTIVE) {
+        state = ERROR;
+        failure_message = message;
+    }
+}
+
 void HegelTestCase::reject() {
     if (state == ACTIVE) {
         state = INVALID;
@@ -175,6 +185,117 @@ void HegelTestCase::target(double value, const String &label) {
     CharString bytes = label.utf8();
     hegel_string_t text = {bytes.get_data(), static_cast<size_t>(bytes.length())};
     handle_result(hegel_target(context, test_case, value, text));
+}
+
+bool HegelTestCase::stateful(Object *machine, int64_t step_count) {
+    if (!machine || step_count < 1) {
+        usage_error("stateful requires a machine and a positive step count");
+        return false;
+    }
+
+    Array rules;
+    Array invariants;
+    Array methods = machine->get_method_list();
+    for (int i = 0; i < methods.size(); i++) {
+        Dictionary method = methods[i];
+        String method_name = method["name"];
+        if (method_name.begins_with("rule_")) {
+            rules.append(method_name);
+        } else if (method_name.begins_with("invariant_")) {
+            invariants.append(method_name);
+        }
+    }
+    rules.sort();
+    invariants.sort();
+    if (rules.is_empty()) {
+        usage_error("A stateful machine requires at least one rule_ method");
+        return false;
+    }
+
+    hegel_state_machine_t *native = nullptr;
+    hegel_result_t result = hegel_new_state_machine(context, test_case, 1, 1, step_count, &native);
+    if (!handle_result(result)) {
+        return false;
+    }
+    int64_t group = 0;
+    for (int i = 0; i < rules.size(); i++) {
+        String rule = rules[i];
+        CharString bytes = rule.utf8();
+        hegel_string_t label = {bytes.get_data(), static_cast<size_t>(bytes.length())};
+        result = hegel_state_machine_add_rule(context, test_case, native, label, 1.0, &group, 1);
+        if (!handle_result(result)) {
+            hegel_state_machine_free(context, native);
+            return false;
+        }
+    }
+    for (int i = 0; i < invariants.size(); i++) {
+        String invariant = invariants[i];
+        CharString bytes = invariant.utf8();
+        hegel_string_t label = {bytes.get_data(), static_cast<size_t>(bytes.length())};
+        result = hegel_state_machine_add_invariant(context, test_case, native, label, false);
+        if (!handle_result(result)) {
+            hegel_state_machine_free(context, native);
+            return false;
+        }
+    }
+    int64_t concurrency = 0;
+    if (!handle_result(hegel_state_machine_start(context, test_case, native, &concurrency))) {
+        hegel_state_machine_free(context, native);
+        return false;
+    }
+
+    auto invoke = [&](const String &method) {
+        note(method);
+        Variant returned = machine->call(method, Variant(this));
+        if (returned.get_type() == Variant::BOOL && !bool(returned) && state == ACTIVE) {
+            fail("Stateful method returned false: " + method);
+        }
+        return is_active();
+    };
+    for (int i = 0; i < invariants.size() && is_active(); i++) {
+        invoke(invariants[i]);
+    }
+
+    while (is_active()) {
+        int64_t group_id = 0;
+        int64_t level = 0;
+        if (!handle_result(hegel_state_machine_next_group(context, test_case, native, &group_id, &level))) {
+            break;
+        }
+        if (group_id == HEGEL_STATE_MACHINE_DONE) {
+            break;
+        }
+        while (is_active()) {
+            int64_t rule_index = 0;
+            if (!handle_result(hegel_state_machine_next_rule(context, test_case, native, 0, &rule_index))) {
+                break;
+            }
+            if (rule_index == HEGEL_STATE_MACHINE_DONE) {
+                break;
+            }
+            invoke(rules[rule_index]);
+            if (state == INVALID) {
+                if (!handle_result(hegel_state_machine_rule_rejected(context, test_case, native, 0))) {
+                    break;
+                }
+                state = ACTIVE;
+            }
+        }
+        for (int i = 0; i < invariants.size() && is_active(); i++) {
+            bool should_check = false;
+            if (!handle_result(hegel_state_machine_should_check_invariant(context, test_case, native, i, &should_check))) {
+                break;
+            }
+            if (should_check) {
+                invoke(invariants[i]);
+            }
+        }
+    }
+    for (int i = 0; i < invariants.size() && is_active(); i++) {
+        invoke(invariants[i]);
+    }
+    hegel_state_machine_free(context, native);
+    return is_active();
 }
 
 bool HegelTestCase::is_active() const {

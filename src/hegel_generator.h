@@ -49,6 +49,8 @@ public:
         DATE,
         TIME,
         DATETIME,
+        RECURSIVE,
+        RECURSIVE_CHILD,
     };
 
 private:
@@ -64,6 +66,9 @@ private:
     bool exclude_max = false;
     bool flag = false;
     int precision = 0;
+    int recursion_signal = 0;
+    int recursion_depth = 0;
+    hegel_recursion_t *recursion = nullptr;
     String text;
     Variant constant;
     Dictionary first_bounds;
@@ -76,6 +81,8 @@ private:
     bool draw_raw(HegelTestCase &tc, Variant &out);
     bool draw_string(HegelTestCase &tc, hegel_string_generator_t *generator, Variant &out);
     bool draw_collection(HegelTestCase &tc, Variant &out);
+    bool draw_recursive(HegelTestCase &tc, Variant &out);
+    bool draw_recursive_subtree(HegelTestCase &tc, Variant &out);
     bool draw_components(HegelTestCase &tc, Variant &out, int count);
 
 protected:

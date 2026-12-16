@@ -21,6 +21,7 @@ public:
         ACTIVE,
         INVALID,
         OVERRUN,
+        RETRY,
         FAILED,
         ERROR,
     };
@@ -29,6 +30,7 @@ private:
     hegel_context_t *context = nullptr;
     hegel_test_case_t *test_case = nullptr;
     State state = ACTIVE;
+    int recursion_retry = 0;
     bool wants_output = false;
     bool wants_detail = false;
     String failure_message;
@@ -53,11 +55,13 @@ public:
     bool check_equal(const Variant &actual, const Variant &expected, const String &message = "");
     bool check_not_equal(const Variant &actual, const Variant &expected, const String &message = "");
     void capture_failure(const String &message, const String &origin);
+    void usage_error(const String &message);
     void fail(const String &message);
     void note(const String &message);
     void event(const String &label);
     void event_value(const String &label, double value);
     void target(double value, const String &label = "");
+    bool stateful(Object *machine, int64_t step_count = 50);
     bool is_active() const;
     State get_state() const;
     String get_failure_message() const;

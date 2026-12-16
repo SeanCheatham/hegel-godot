@@ -53,6 +53,7 @@ public:
     static Ref<HegelGenerator> dates(const Dictionary &minimum = Dictionary(), const Dictionary &maximum = Dictionary());
     static Ref<HegelGenerator> times(const Dictionary &minimum = Dictionary(), const Dictionary &maximum = Dictionary(), int64_t precision = 3);
     static Ref<HegelGenerator> datetimes(const Dictionary &minimum = Dictionary(), const Dictionary &maximum = Dictionary(), int64_t precision = 3);
+    static Ref<HegelGenerator> recursive(const Ref<HegelGenerator> &leaf, const Callable &branch, int64_t max_depth = 32, int64_t max_leaves = 100);
 };
 
 }

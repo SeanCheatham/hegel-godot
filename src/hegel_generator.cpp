@@ -249,6 +249,94 @@ bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out) {
     return true;
 }
 
+bool HegelGenerator::draw_recursive(HegelTestCase &tc, Variant &out) {
+    hegel_recursion_t *scope = nullptr;
+    hegel_result_t result = hegel_new_recursion(tc.context, tc.test_case, min_integer, max_integer, &scope);
+    if (!tc.handle_result(result)) {
+        return false;
+    }
+
+    while (true) {
+        Ref<HegelGenerator> root = HegelGenerator::create(RECURSIVE_CHILD, "hegel.recursive");
+        root->recursion = scope;
+        root->recursion_depth = 0;
+        root->children = children;
+        root->function = function;
+        if (root->draw_recursive_subtree(tc, out)) {
+            tc.handle_result(hegel_recursion_free(tc.context, scope));
+            return tc.is_active();
+        }
+        if (tc.state != HegelTestCase::RETRY) {
+            tc.handle_result(hegel_recursion_free(tc.context, scope));
+            return false;
+        }
+        int retry = tc.recursion_retry;
+        tc.recursion_retry = 0;
+        if (retry == 1) {
+            result = hegel_recursion_retry(tc.context, tc.test_case, scope);
+            if (!tc.handle_result(result)) {
+                hegel_recursion_free(tc.context, scope);
+                return false;
+            }
+        }
+        tc.state = HegelTestCase::ACTIVE;
+    }
+}
+
+bool HegelGenerator::draw_recursive_subtree(HegelTestCase &tc, Variant &out) {
+    if (!tc.handle_result(hegel_start_span(tc.context, tc.test_case, label))) {
+        return false;
+    }
+    bool branch = false;
+    hegel_result_t result = hegel_recursion_branch(tc.context, tc.test_case, recursion, recursion_depth, &branch);
+    if (!tc.handle_result(result)) {
+        return false;
+    }
+
+    if (branch) {
+        Ref<HegelGenerator> child = HegelGenerator::create(RECURSIVE_CHILD, "hegel.recursive");
+        child->recursion = recursion;
+        child->recursion_depth = recursion_depth + 1;
+        child->children = children;
+        child->function = function;
+        Ref<HegelGenerator> combined = function.call(child);
+        if (combined.is_null()) {
+            tc.capture_failure("The recursive branch must return a generator", "hegel.recursive");
+            return false;
+        }
+        if (!combined->draw(tc, out)) {
+            return false;
+        }
+    } else {
+        result = hegel_recursion_leaf(tc.context, tc.test_case, recursion);
+        if (result == HEGEL_E_RETRY) {
+            tc.state = HegelTestCase::RETRY;
+            tc.recursion_retry = 1;
+            return false;
+        }
+        if (!tc.handle_result(result)) {
+            return false;
+        }
+        Ref<HegelGenerator> leaf = children[0];
+        if (!leaf->draw(tc, out)) {
+            return false;
+        }
+    }
+
+    if (recursion_depth == 0) {
+        result = hegel_recursion_finish(tc.context, tc.test_case, recursion);
+        if (result == HEGEL_E_RETRY) {
+            tc.state = HegelTestCase::RETRY;
+            tc.recursion_retry = 2;
+            return false;
+        }
+        if (!tc.handle_result(result)) {
+            return false;
+        }
+    }
+    return tc.handle_result(hegel_stop_span(tc.context, tc.test_case, false));
+}
+
 bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
     hegel_result_t result = HEGEL_OK;
     switch (kind) {
@@ -491,6 +579,10 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             out = dictionary;
             return true;
         }
+        case RECURSIVE:
+            return draw_recursive(tc, out);
+        case RECURSIVE_CHILD:
+            return draw_recursive_subtree(tc, out);
     }
     return false;
 }

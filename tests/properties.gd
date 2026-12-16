@@ -1,5 +1,29 @@
 extends "res://addons/hegel/hegel_scene_suite.gd"
 
+class CounterMachine:
+	extends RefCounted
+	var balance := 0
+	var operations := 0
+
+	func rule_deposit(tc: HegelTestCase) -> void:
+		var amount: int = tc.draw(Hegel.integers(1, 10))
+		if not tc.is_active():
+			return
+		balance += amount
+		operations += 1
+
+	func rule_withdraw(tc: HegelTestCase) -> void:
+		var amount: int = tc.draw(Hegel.integers(1, 10))
+		if not tc.is_active():
+			return
+		if not tc.assume(balance >= amount):
+			return
+		balance -= amount
+		operations += 1
+
+	func invariant_balance(tc: HegelTestCase) -> void:
+		tc.check_true(balance >= 0, "The balance must not become negative")
+
 func hegel_options() -> Dictionary:
 	return {"test_cases": 10, "database": "disabled", "print_blob": false}
 
@@ -57,11 +81,35 @@ func test_network_values(tc: HegelTestCase) -> void:
 	var ipv4: String = ipv4_value
 	var ipv6: String = ipv6_value
 	var uuid: String = uuid_value
-	tc.note("UUID group lengths: %s" % [Array(uuid.split("-")).map(func(part: String): return part.length())])
 	tc.check_true(ipv4.is_valid_ip_address(), ipv4)
 	tc.check_true(ipv6.is_valid_ip_address(), ipv6)
 	tc.check_equal(uuid.length(), 36)
 	tc.check_equal(uuid.count("-"), 4)
+
+func test_stateful_machine(tc: HegelTestCase) -> void:
+	var machine := CounterMachine.new()
+	tc.stateful(machine, 10)
+	tc.check_true(machine.operations > 0, "The engine must run stateful rules")
+
+func test_recursive_values(tc: HegelTestCase) -> void:
+	var generator := Hegel.recursive(Hegel.integers(0, 5), func(children: HegelGenerator) -> HegelGenerator:
+		return Hegel.arrays(children, 2, 2)
+	, 4, 20)
+	var value: Variant = tc.draw(generator)
+	if not tc.is_active():
+		return
+	tc.check_true(_recursive_depth(value) <= 5, "Recursive values must respect max_depth")
+	tc.check_true(_recursive_leaves(value) <= 20, "Recursive values must respect max_leaves")
+
+func _recursive_depth(value: Variant) -> int:
+	if not value is Array:
+		return 0
+	return 1 + _recursive_depth(value[0])
+
+func _recursive_leaves(value: Variant) -> int:
+	if not value is Array:
+		return 1
+	return _recursive_leaves(value[0]) + _recursive_leaves(value[1])
 
 func test_dates_and_times(tc: HegelTestCase) -> void:
 	var date: Dictionary = tc.draw(Hegel.dates({"year": 2020, "month": 2, "day": 1}, {"year": 2020, "month": 3, "day": 1}))
