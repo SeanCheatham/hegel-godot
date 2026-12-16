@@ -22,6 +22,8 @@ The release archive contains the GDExtension and the matching native Hegel engin
 ```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
 cmake --build build --parallel
+mkdir -p .godot
+printf 'res://addons/hegel/hegel.gdextension\n' > .godot/extension_list.cfg
 godot --headless --path . --editor --quit
 ```
 

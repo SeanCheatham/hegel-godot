@@ -16,7 +16,7 @@ void initialize_hegel_module(ModuleInitializationLevel level) {
     if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
         return;
     }
-    ClassDB::register_class<HegelErrorLogger>();
+    ClassDB::register_internal_class<HegelErrorLogger>();
     ClassDB::register_class<HegelGenerator>();
     ClassDB::register_class<HegelTestCase>();
     ClassDB::register_class<HegelResult>();

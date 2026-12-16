@@ -24,10 +24,12 @@ add_library(hegel_godot SHARED
     src/hegel_test_case.cpp
     src/register_types.cpp
 )
-add_dependencies(hegel_godot hegel_engine_bundle)
 target_link_libraries(hegel_godot PRIVATE godot-cpp hegel_engine)
+if(TARGET hegel_engine_build)
+    add_dependencies(hegel_godot hegel_engine_build)
+endif()
 set_target_properties(hegel_godot PROPERTIES
-    OUTPUT_NAME "hegel_godot"
+    OUTPUT_NAME "hegel"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/addons/hegel/bin"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/addons/hegel/bin"
     BUILD_RPATH "$<IF:$<PLATFORM_ID:Darwin>,@loader_path,$ORIGIN>"

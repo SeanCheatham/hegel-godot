@@ -29,6 +29,9 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--godot", default="godot")
     args = parser.parse_args()
+    cache = ROOT / ".godot"
+    cache.mkdir(exist_ok=True)
+    (cache / "extension_list.cfg").write_text("res://addons/hegel/hegel.gdextension\n")
     scan = subprocess.run([args.godot, "--headless", "--path", str(ROOT), "--editor", "--quit"],
                           cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, timeout=180)
     if scan.returncode != 0:

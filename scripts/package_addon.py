@@ -7,9 +7,9 @@ ROOT = Path(__file__).resolve().parents[1]
 ADDON = ROOT / "addons" / "hegel"
 
 LIBRARIES = {
-    "macos": ["libhegel_godot.dylib", "libhegel_c.dylib"],
-    "linux": ["libhegel_godot.so", "libhegel_c.so"],
-    "windows": ["hegel_godot.dll", "hegel_c.dll"],
+    "macos": ["libhegel.dylib"],
+    "linux": ["libhegel.so"],
+    "windows": ["hegel.dll"],
 }
 
 
