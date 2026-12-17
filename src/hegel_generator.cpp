@@ -10,6 +10,7 @@
 
 #include <cfloat>
 #include <cstring>
+#include <vector>
 
 #include "hegel_test_case.h"
 
@@ -18,11 +19,20 @@ using namespace godot;
 namespace {
 
 String hexadecimal(uint64_t value, int width) {
-    String digits = String::num_int64(value, 16);
+    String digits = String::num_int64(static_cast<int64_t>(value), 16);
     while (digits.length() < width) {
         digits = String("0") + digits;
     }
     return digits;
+}
+
+hegel_context_t *utility_context = nullptr;
+
+hegel_context_t *labels_context() {
+    if (!utility_context) {
+        utility_context = hegel_context_new();
+    }
+    return utility_context;
 }
 
 hegel_string_t borrowed(const CharString &string) {
@@ -62,6 +72,23 @@ Dictionary time_dictionary(const hegel_time_t &value) {
 }
 
 void HegelGenerator::_bind_methods() {
+}
+
+HegelGenerator::~HegelGenerator() {
+    if (!string_generator) {
+        return;
+    }
+    hegel_context_t *context = hegel_context_new();
+    hegel_string_generator_free(context, string_generator);
+    hegel_context_free(context);
+}
+
+void HegelGenerator::shutdown() {
+    if (!utility_context) {
+        return;
+    }
+    hegel_context_free(utility_context);
+    utility_context = nullptr;
 }
 
 Ref<HegelGenerator> HegelGenerator::create(Kind p_kind, const String &p_label) {
@@ -118,6 +145,23 @@ void HegelGenerator::set_values(const Array &p_values) {
 
 void HegelGenerator::set_children(const Array &p_children) {
     children = p_children;
+    if (children.is_empty()) {
+        return;
+    }
+    std::vector<uint64_t> parts;
+    parts.reserve(static_cast<size_t>(children.size()) + 1);
+    parts.push_back(label);
+    for (int i = 0; i < children.size(); i++) {
+        Ref<HegelGenerator> child = children[i];
+        if (child.is_null()) {
+            return;
+        }
+        parts.push_back(child->label);
+    }
+    uint64_t combined = 0;
+    if (hegel_label_combine(labels_context(), parts.data(), parts.size(), &combined) == HEGEL_OK) {
+        label = combined;
+    }
 }
 
 void HegelGenerator::set_function(const Callable &p_function) {
@@ -137,18 +181,17 @@ void HegelGenerator::set_bounds(const Dictionary &p_minimum, const Dictionary &p
     second_bounds = p_maximum;
 }
 
-HegelGenerator::Kind HegelGenerator::get_kind() const {
-    return kind;
-}
-
 bool HegelGenerator::draw(HegelTestCase &tc, Variant &out) {
     if (!tc.handle_result(hegel_start_span(tc.context, tc.test_case, label))) {
         return false;
     }
-    if (!draw_raw(tc, out)) {
+    bool ok = draw_raw(tc, out);
+    // HEGEL_E_RETRY closes the spans the attempt left open.
+    if (tc.state == HegelTestCase::RETRY) {
         return false;
     }
-    return tc.handle_result(hegel_stop_span(tc.context, tc.test_case, false));
+    bool closed = tc.handle_result(hegel_stop_span(tc.context, tc.test_case, false));
+    return ok && closed;
 }
 
 bool HegelGenerator::draw_components(HegelTestCase &tc, Variant &out, int count) {
@@ -156,7 +199,7 @@ bool HegelGenerator::draw_components(HegelTestCase &tc, Variant &out, int count)
     double components[4] = {};
     for (int i = 0; i < count; i++) {
         Variant value;
-        if (!component->draw(tc, value)) {
+        if (!component->draw(tc, value) || !tc.is_active()) {
             return false;
         }
         components[i] = value;
@@ -171,16 +214,24 @@ bool HegelGenerator::draw_components(HegelTestCase &tc, Variant &out, int count)
     return true;
 }
 
-bool HegelGenerator::draw_string(HegelTestCase &tc, hegel_string_generator_t *generator, Variant &out) {
-    hegel_owned_string_t generated = {nullptr, 0};
-    hegel_result_t result = hegel_generate_string(tc.context, tc.test_case, generator, &generated);
+bool HegelGenerator::cache_string(HegelTestCase &tc, hegel_string_generator_t *generator, hegel_result_t result, Variant &out) {
     if (!tc.handle_result(result)) {
         hegel_string_generator_free(tc.context, generator);
         return false;
     }
+    string_generator = generator;
+    return draw_string(tc, string_generator, out);
+}
+
+bool HegelGenerator::draw_string(HegelTestCase &tc, hegel_string_generator_t *generator, Variant &out) {
+    hegel_owned_string_t generated = {nullptr, 0};
+    hegel_result_t result = hegel_generate_string(tc.context, tc.test_case, generator, &generated);
+    if (!tc.handle_result(result)) {
+        hegel_owned_string_free(tc.context, &generated);
+        return false;
+    }
     out = String::utf8(generated.data, generated.len);
     tc.handle_result(hegel_owned_string_free(tc.context, &generated));
-    tc.handle_result(hegel_string_generator_free(tc.context, generator));
     return tc.is_active();
 }
 
@@ -208,11 +259,14 @@ bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out) {
 
         Variant first;
         Ref<HegelGenerator> first_generator = children[0];
-        if (!first_generator->draw(tc, first)) {
+        if (!first_generator->draw(tc, first) || !tc.is_active()) {
             break;
         }
         if (unique) {
             Variant key = function.is_valid() ? function.call(first) : first;
+            if (!tc.is_active()) {
+                break;
+            }
             if (seen.has(key)) {
                 if (!tc.handle_result(hegel_collection_reject(tc.context, tc.test_case, collection, nullptr))) {
                     break;
@@ -230,7 +284,7 @@ bool HegelGenerator::draw_collection(HegelTestCase &tc, Variant &out) {
 
         Variant second;
         Ref<HegelGenerator> second_generator = children[1];
-        if (!second_generator->draw(tc, second)) {
+        if (!second_generator->draw(tc, second) || !tc.is_active()) {
             break;
         }
         if (map.has(first)) {
@@ -262,6 +316,7 @@ bool HegelGenerator::draw_recursive(HegelTestCase &tc, Variant &out) {
         root->recursion_depth = 0;
         root->children = children;
         root->function = function;
+        root->label = label;
         if (root->draw_recursive_subtree(tc, out)) {
             tc.handle_result(hegel_recursion_free(tc.context, scope));
             return tc.is_active();
@@ -284,9 +339,6 @@ bool HegelGenerator::draw_recursive(HegelTestCase &tc, Variant &out) {
 }
 
 bool HegelGenerator::draw_recursive_subtree(HegelTestCase &tc, Variant &out) {
-    if (!tc.handle_result(hegel_start_span(tc.context, tc.test_case, label))) {
-        return false;
-    }
     bool branch = false;
     hegel_result_t result = hegel_recursion_branch(tc.context, tc.test_case, recursion, recursion_depth, &branch);
     if (!tc.handle_result(result)) {
@@ -299,7 +351,11 @@ bool HegelGenerator::draw_recursive_subtree(HegelTestCase &tc, Variant &out) {
         child->recursion_depth = recursion_depth + 1;
         child->children = children;
         child->function = function;
+        child->label = label;
         Ref<HegelGenerator> combined = function.call(child);
+        if (!tc.is_active()) {
+            return false;
+        }
         if (combined.is_null()) {
             tc.capture_failure("The recursive branch must return a generator", "hegel.recursive");
             return false;
@@ -334,7 +390,7 @@ bool HegelGenerator::draw_recursive_subtree(HegelTestCase &tc, Variant &out) {
             return false;
         }
     }
-    return tc.handle_result(hegel_stop_span(tc.context, tc.test_case, false));
+    return tc.is_active();
 }
 
 bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
@@ -360,6 +416,9 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             return tc.handle_result(result);
         }
         case TEXT: {
+            if (string_generator) {
+                return draw_string(tc, string_generator, out);
+            }
             CharString codec_bytes = String("utf-8").utf8();
             CharString alphabet_bytes = text.utf8();
             CharString excluded_category = String("Cs").utf8();
@@ -374,17 +433,23 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             result = hegel_string_generator_text(tc.context, min_integer, max_integer, &codec,
                     0, UINT32_MAX, categories, 0, excluded_categories, excluded_count,
                     include, exclude, &generator);
-            return tc.handle_result(result) && draw_string(tc, generator, out);
+            return cache_string(tc, generator, result, out);
         }
         case REGEX: {
+            if (string_generator) {
+                return draw_string(tc, string_generator, out);
+            }
             CharString pattern = text.utf8();
             hegel_string_generator_t *generator = nullptr;
             result = hegel_string_generator_regex(tc.context, borrowed(pattern), flag, nullptr, &generator);
-            return tc.handle_result(result) && draw_string(tc, generator, out);
+            return cache_string(tc, generator, result, out);
         }
         case EMAIL:
         case URL:
         case DOMAIN_NAME: {
+            if (string_generator) {
+                return draw_string(tc, string_generator, out);
+            }
             hegel_string_generator_t *generator = nullptr;
             if (kind == EMAIL) {
                 result = hegel_string_generator_email(tc.context, &generator);
@@ -393,12 +458,13 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             } else {
                 result = hegel_string_generator_domain(tc.context, min_integer, &generator);
             }
-            return tc.handle_result(result) && draw_string(tc, generator, out);
+            return cache_string(tc, generator, result, out);
         }
         case BINARY: {
             hegel_generate_bytes_result_t generated = {nullptr, 0};
             result = hegel_generate_bytes(tc.context, tc.test_case, min_integer, max_integer, &generated);
             if (!tc.handle_result(result)) {
+                hegel_generate_bytes_result_free(tc.context, &generated);
                 return false;
             }
             PackedByteArray bytes;
@@ -450,19 +516,22 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
         case MAP: {
             Variant value;
             Ref<HegelGenerator> source = children[0];
-            if (!source->draw(tc, value)) {
+            if (!source->draw(tc, value) || !tc.is_active()) {
                 return false;
             }
             out = function.call(value);
-            return true;
+            return tc.is_active();
         }
         case FLAT_MAP: {
             Variant value;
             Ref<HegelGenerator> source = children[0];
-            if (!source->draw(tc, value)) {
+            if (!source->draw(tc, value) || !tc.is_active()) {
                 return false;
             }
             Ref<HegelGenerator> next = function.call(value);
+            if (!tc.is_active()) {
+                return false;
+            }
             if (next.is_null()) {
                 tc.capture_failure("flat_map must return a generator", "hegel.flat_map");
                 return false;
@@ -470,17 +539,29 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             return next->draw(tc, out);
         }
         case FILTER: {
+            static const uint64_t attempt_label = label_from_name("hegel.filter.attempt");
             Ref<HegelGenerator> source = children[0];
-            uint64_t attempt_label = label_from_name("hegel.filter.attempt");
             for (int attempt = 0; attempt < HEGEL_FILTER_ATTEMPTS; attempt++) {
                 if (!tc.handle_result(hegel_start_span(tc.context, tc.test_case, attempt_label))) {
                     return false;
                 }
                 Variant value;
-                if (!source->draw(tc, value)) {
+                bool drew = source->draw(tc, value);
+                if (tc.state == HegelTestCase::RETRY) {
+                    return false;
+                }
+                if (!drew || !tc.is_active()) {
+                    tc.handle_result(hegel_stop_span(tc.context, tc.test_case, false));
                     return false;
                 }
                 bool accepted = function.call(value);
+                if (tc.state == HegelTestCase::RETRY) {
+                    return false;
+                }
+                if (!tc.is_active()) {
+                    tc.handle_result(hegel_stop_span(tc.context, tc.test_case, false));
+                    return false;
+                }
                 if (!tc.handle_result(hegel_stop_span(tc.context, tc.test_case, !accepted))) {
                     return false;
                 }

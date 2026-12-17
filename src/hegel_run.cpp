@@ -237,9 +237,16 @@ void HegelRun::complete(const Ref<HegelTestCase> &test_case, const Variant &retu
 
     String message = current_case->get_failure_message();
     String origin_text = current_case->get_failure_origin().is_empty() ? name : current_case->get_failure_origin();
+    String detail_text = message.is_empty() ? String("Check failed") : message;
+    String summary_text = detail_text;
+    int split = summary_text.find("\n");
+    if (split >= 0) {
+        summary_text = summary_text.substr(0, split);
+        summary_text = summary_text.is_empty() ? String("Check failed") : summary_text + " ...";
+    }
     CharString origin_bytes = origin_text.utf8();
-    CharString summary_bytes = current_case->should_capture_output() ? message.utf8() : CharString();
-    CharString detail_bytes = current_case->should_capture_detail() ? message.utf8() : CharString();
+    CharString summary_bytes = summary_text.utf8();
+    CharString detail_bytes = detail_text.utf8();
     hegel_string_t origin_string = borrowed(origin_bytes);
     hegel_string_t summary_string = borrowed(summary_bytes);
     hegel_string_t detail_string = borrowed(detail_bytes);

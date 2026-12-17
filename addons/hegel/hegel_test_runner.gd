@@ -44,7 +44,8 @@ static func run_suites(sources: Array, arguments: PackedStringArray = PackedStri
 			})
 
 	if properties.is_empty():
-		push_error("No properties match the filter.")
+		if errors == 0:
+			push_error("No properties match the filter.")
 		return 2
 	properties.sort_custom(func(left: Dictionary, right: Dictionary) -> bool:
 		return left.display_name < right.display_name

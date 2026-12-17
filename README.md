@@ -15,7 +15,7 @@ Hegel for Godot provides property-based testing for GDScript. The native Hegel e
 3. Open the project in Godot. Godot loads the GDExtension during the resource scan.
 4. Add `.hegel/` to `.gitignore`.
 
-The release archive contains the GDExtension and the matching native Hegel engine. The project does not need Rust after installation.
+The project does not need Rust after installation.
 
 ## Build from source
 
@@ -56,7 +56,7 @@ Run the suite with its script path:
 godot --headless --path . --script res://addons/hegel/hegel_runner.gd -- res://tests/properties.gd
 ```
 
-The runner loads each suite at run time and checks `Script.can_instantiate()`. A load error returns exit code 2. The runner returns 0 when all properties pass and 1 when a property fails.
+Exit codes: 0 passed, 1 failed, 2 load error or bad option.
 
 To use a custom SceneTree script, call `run_script()` without a preloaded suite:
 
@@ -98,7 +98,7 @@ Use these `HegelTestCase` methods:
 
 A property can also return `false` to report a failure. Failure reports include the source file and line of the failed check. Hegel captures GDScript runtime errors, `push_error()`, and failed Godot `assert()` calls through the Godot logger.
 
-`assume(condition)` rejects a generated case that does not meet a precondition. A filter, an assumption, or failure reduction can reject a draw. Reduction can reject a draw even when the generator has no filter and the property has no assumption. `tc.draw()` returns null for a rejected draw. Use a Variant and check `tc.is_active()` before you use the value:
+`assume(condition)` rejects a case that misses a precondition. A filter, an assumption, or shrinking can reject a draw, and `tc.draw()` then returns null. Check `tc.is_active()` before using the value:
 
 ```gdscript
 var value: Variant = tc.draw(generator)
@@ -178,7 +178,7 @@ Date and time generators:
 - `times(minimum, maximum, precision)`
 - `datetimes(minimum, maximum, precision)`
 
-Date and time values are Dictionaries. Date fields are `year`, `month`, and `day`. Time fields are `hour`, `minute`, `second`, and `nanosecond`. An empty bound uses the full supported range.
+Date and time values are Dictionaries with `year`, `month`, `day`, `hour`, `minute`, `second`, and `nanosecond`. An empty bound is the full range. `precision` runs from 0 (nanoseconds) to 5 (hours); the default, 3, is seconds.
 
 ## Stateful testing
 

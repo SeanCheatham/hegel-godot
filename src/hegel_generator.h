@@ -66,9 +66,9 @@ private:
     bool exclude_max = false;
     bool flag = false;
     int precision = 0;
-    int recursion_signal = 0;
     int recursion_depth = 0;
     hegel_recursion_t *recursion = nullptr;
+    hegel_string_generator_t *string_generator = nullptr;
     String text;
     Variant constant;
     Dictionary first_bounds;
@@ -80,6 +80,7 @@ private:
 
     bool draw_raw(HegelTestCase &tc, Variant &out);
     bool draw_string(HegelTestCase &tc, hegel_string_generator_t *generator, Variant &out);
+    bool cache_string(HegelTestCase &tc, hegel_string_generator_t *generator, hegel_result_t result, Variant &out);
     bool draw_collection(HegelTestCase &tc, Variant &out);
     bool draw_recursive(HegelTestCase &tc, Variant &out);
     bool draw_recursive_subtree(HegelTestCase &tc, Variant &out);
@@ -89,6 +90,9 @@ protected:
     static void _bind_methods();
 
 public:
+    ~HegelGenerator();
+
+    static void shutdown();
     static Ref<HegelGenerator> create(Kind p_kind, const String &p_label);
     static uint64_t label_from_name(const String &p_name);
 
@@ -106,7 +110,6 @@ public:
     void set_flag(bool p_flag);
     void set_precision(int p_precision);
     void set_bounds(const Dictionary &p_minimum, const Dictionary &p_maximum);
-    Kind get_kind() const;
 };
 
 }

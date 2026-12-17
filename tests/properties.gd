@@ -195,6 +195,13 @@ func test_reduction_can_reject_a_draw(tc: HegelTestCase) -> void:
 	tc.check_false(result.output.contains("Out of bounds"), result.output)
 	tc.check_false(result.output.contains("Invalid assignment"), result.output)
 
+func test_multiline_failure_is_reported(tc: HegelTestCase) -> void:
+	var result := expected_failure(func(context: HegelTestCase) -> void:
+		context.fail("first line\nsecond line")
+	)
+	tc.check_equal(result.status, HegelResult.FAILED)
+	tc.check_true(result.output.contains("second line"), result.output)
+
 func test_check_failure_is_captured(tc: HegelTestCase) -> void:
 	var result := expected_failure(func(context: HegelTestCase) -> void:
 		context.check_equal(1, 2)

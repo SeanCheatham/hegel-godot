@@ -25,6 +25,10 @@ void initialize_hegel_module(ModuleInitializationLevel level) {
 }
 
 void uninitialize_hegel_module(ModuleInitializationLevel level) {
+    if (level != MODULE_INITIALIZATION_LEVEL_SCENE) {
+        return;
+    }
+    HegelGenerator::shutdown();
 }
 
 extern "C" GDExtensionBool GDE_EXPORT hegel_godot_init(

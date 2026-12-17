@@ -10,8 +10,10 @@ func before_each(_tc: HegelTestCase) -> void:
 	tree.root.add_child(scene_root)
 
 func after_each(_tc: HegelTestCase) -> void:
-	if is_instance_valid(scene_root):
-		scene_root.get_parent().remove_child(scene_root)
+	if is_instance_valid(scene_root) and not scene_root.is_queued_for_deletion():
+		var parent := scene_root.get_parent()
+		if parent:
+			parent.remove_child(scene_root)
 		scene_root.queue_free()
 	await tree.process_frame
 
