@@ -172,6 +172,28 @@ func test_assertion_helpers(tc: HegelTestCase) -> void:
 	tc.check_false(false)
 	tc.check_equal(2 + 2, 4)
 	tc.check_not_equal(2, 3)
+	tc.check_equal(1.0, 1)
+	tc.check_not_equal(1.0, 2)
+
+func test_numeric_type_diagnostic(tc: HegelTestCase) -> void:
+	var result := expected_failure(func(context: HegelTestCase) -> void:
+		context.check_not_equal(1.0, 1)
+	)
+	tc.check_equal(result.status, HegelResult.FAILED)
+	tc.check_true(result.output.contains("Did not expect 1 (int), got 1.0 (float)"), result.output)
+
+func test_reduction_can_reject_a_draw(tc: HegelTestCase) -> void:
+	var result := Hegel.run("reduction_draw", func(context: HegelTestCase) -> void:
+		var generated: Variant = context.draw(Hegel.arrays(Hegel.integers(0, 20), 1, 20))
+		if not context.is_active():
+			return
+		var values: Array = generated
+		values[0] = 5
+		context.check_equal(values[0], 6)
+	, {"seed": 42, "test_cases": 1, "database": "disabled", "print_blob": false})
+	tc.check_equal(result.status, HegelResult.FAILED)
+	tc.check_false(result.output.contains("Out of bounds"), result.output)
+	tc.check_false(result.output.contains("Invalid assignment"), result.output)
 
 func test_check_failure_is_captured(tc: HegelTestCase) -> void:
 	var result := expected_failure(func(context: HegelTestCase) -> void:
@@ -179,6 +201,7 @@ func test_check_failure_is_captured(tc: HegelTestCase) -> void:
 	)
 	tc.check_equal(result.status, HegelResult.FAILED)
 	tc.check_true(result.output.contains("Expected 2, got 1"), result.output)
+	tc.check_true(result.output.contains("res://tests/properties.gd:"), result.output)
 
 func test_returned_false_is_captured(tc: HegelTestCase) -> void:
 	var result := expected_failure(func(_context: HegelTestCase) -> bool:

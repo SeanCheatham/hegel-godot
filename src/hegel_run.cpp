@@ -314,6 +314,10 @@ Ref<HegelResult> HegelRun::read_result() {
             if (!output.is_empty()) {
                 output += "\n\n";
             }
+            String origin = data["origin"];
+            if (!origin.is_empty()) {
+                output += origin + "\n";
+            }
             output += String(data["output"]);
             String diagnostic = data["diagnostic"];
             if (!diagnostic.is_empty()) {

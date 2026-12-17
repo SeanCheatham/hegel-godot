@@ -20,7 +20,13 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
 
-    files = [ADDON / "hegel.gdextension", ADDON / "hegel_test_runner.gd", ADDON / "hegel_scene_suite.gd"]
+    files = [
+        ADDON / "hegel.gdextension",
+        ADDON / "hegel_runner.gd",
+        ADDON / "hegel_test_runner.gd",
+        ADDON / "hegel_scene_suite.gd",
+        ADDON / "hegel_stack.gd",
+    ]
     files.extend(ADDON / "bin" / name for name in LIBRARIES[args.platform])
     for file in files:
         if not file.is_file():

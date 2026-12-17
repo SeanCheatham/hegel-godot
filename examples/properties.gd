@@ -9,7 +9,10 @@ func test_integer_addition(tc: HegelTestCase) -> void:
 	tc.check(left + right == right + left, "Integer addition must commute")
 
 func test_array_reversal(tc: HegelTestCase) -> void:
-	var values: Array = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 0, 20))
+	var generated: Variant = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 1, 20))
+	if not tc.is_active():
+		return
+	var values: Array = generated
 	var original := values.duplicate()
 	values.reverse()
 	values.reverse()

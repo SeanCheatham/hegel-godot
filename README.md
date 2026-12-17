@@ -39,34 +39,49 @@ extends RefCounted
 func hegel_options() -> Dictionary:
 	return {"test_cases": 100}
 
-func test_addition(tc: HegelTestCase) -> void:
-	var left: int = tc.draw(Hegel.integers(-1000, 1000))
-	var right: int = tc.draw(Hegel.integers(-1000, 1000))
-	tc.check_equal(left + right, right + left)
+func test_array_reversal(tc: HegelTestCase) -> void:
+	var generated: Variant = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 1, 20))
+	if not tc.is_active():
+		return
+	var values: Array = generated
+	var original := values.duplicate()
+	values.reverse()
+	values.reverse()
+	tc.check_equal(values, original)
 ```
 
-Create a SceneTree script to run the suite:
+Run the suite with its script path:
+
+```sh
+godot --headless --path . --script res://addons/hegel/hegel_runner.gd -- res://tests/properties.gd
+```
+
+The runner loads each suite at run time and checks `Script.can_instantiate()`. A load error returns exit code 2. The runner returns 0 when all properties pass and 1 when a property fails.
+
+To use a custom SceneTree script, call `run_script()` without a preloaded suite:
 
 ```gdscript
 extends SceneTree
 
 const Runner := preload("res://addons/hegel/hegel_test_runner.gd")
-const Properties := preload("res://tests/properties.gd")
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 func _run() -> void:
-	quit(await Runner.run(Properties.new()))
+	quit(await Runner.run_script("res://tests/properties.gd"))
 ```
 
-Run the script:
+Use `run_suites()` to run several suites with one filter and one result count:
 
-```sh
-godot --headless --path . --script res://tests/run.gd
+```gdscript
+quit(await Runner.run_suites([
+	"res://tests/properties.gd",
+	"res://tests/more_properties.gd",
+]))
 ```
 
-The runner returns exit code 0 when all properties pass, 1 when a property fails, and 2 for runner errors.
+The command-line runner also accepts several suite paths. Failure reports and database keys include the suite path.
 
 ## Assertions and errors
 
@@ -79,9 +94,11 @@ Use these `HegelTestCase` methods:
 - `check_not_equal(actual, expected, message)`
 - `fail(message)`
 
-A property can also return `false` to report a failure. Hegel captures GDScript runtime errors, `push_error()`, and failed Godot `assert()` calls through the Godot logger.
+`check_equal()` and `check_not_equal()` use GDScript equality rules. Numeric values of different types can be equal, so `tc.check_equal(1.0, 1)` passes. A failed comparison shows both types when the Variant types differ.
 
-`assume(condition)` rejects a generated case that does not meet a precondition. A filter or an assumption can reject a draw. Check `tc.is_active()` before you use a value after a draw that can reject the case:
+A property can also return `false` to report a failure. Failure reports include the source file and line of the failed check. Hegel captures GDScript runtime errors, `push_error()`, and failed Godot `assert()` calls through the Godot logger.
+
+`assume(condition)` rejects a generated case that does not meet a precondition. A filter, an assumption, or failure reduction can reject a draw. Reduction can reject a draw even when the generator has no filter and the property has no assumption. `tc.draw()` returns null for a rejected draw. Use a Variant and check `tc.is_active()` before you use the value:
 
 ```gdscript
 var value: Variant = tc.draw(generator)

@@ -21,7 +21,8 @@ def has_load_errors(output: str) -> bool:
     return any(line.startswith("ERROR:") or "Parse Error:" in line for line in output.splitlines())
 
 
-def run(godot: str, name: str, script: str, expected: int, arguments: list[str]) -> bool:
+def run(godot: str, name: str, script: str, expected: int, arguments: list[str],
+        expected_output: str = "") -> bool:
     command = [godot, "--headless", "--path", str(ROOT), "--quit-after", "10000", "--script", script]
     if arguments:
         command.append("--")
@@ -36,6 +37,10 @@ def run(godot: str, name: str, script: str, expected: int, arguments: list[str])
         return False
     if expected == 0 and has_load_errors(result.stdout):
         print(f"FAIL {name}: unexpected Godot errors")
+        print(result.stdout)
+        return False
+    if expected_output and expected_output not in result.stdout:
+        print(f"FAIL {name}: output does not contain {expected_output!r}")
         print(result.stdout)
         return False
     print(f"PASS {name}")
@@ -64,7 +69,21 @@ def main() -> int:
     checks = [
         ("examples", "res://examples/run.gd", 0, ["--database=disabled", "--test-cases=10"]),
         ("regression properties", "res://tests/run.gd", 0, ["--database=disabled"]),
-        ("failure exit code", "res://tests/failing.gd", 1, []),
+        ("runtime suite load", "res://addons/hegel/hegel_runner.gd", 0,
+         ["res://examples/properties.gd", "--database=disabled", "--test-cases=2"]),
+        ("multiple suites", "res://addons/hegel/hegel_runner.gd", 0,
+         ["res://examples/properties.gd", "res://tests/properties.gd", "--database=disabled",
+          "--test-cases=2", "--filter=test_array_reversal"]),
+        ("suite load error", "res://addons/hegel/hegel_runner.gd", 2,
+         ["res://tests/fixtures/syntax_error.gd"]),
+        ("partial suite load error", "res://addons/hegel/hegel_runner.gd", 2,
+         ["res://tests/fixtures/syntax_error.gd", "res://examples/properties.gd",
+          "--database=disabled", "--test-cases=1", "--filter=test_array_reversal"]),
+        ("filter without matches", "res://addons/hegel/hegel_runner.gd", 2,
+         ["res://examples/properties.gd", "--filter=no_such_property"]),
+        ("failure exit code", "res://addons/hegel/hegel_runner.gd", 1,
+         ["res://tests/failing.gd", "--database=disabled", "--test-cases=1"],
+         "res://tests/failing.gd::test_expected_failure"),
         ("invalid option exit code", "res://tests/invalid_options.gd", 2, ["--invalid-option"]),
     ]
     for check in checks:

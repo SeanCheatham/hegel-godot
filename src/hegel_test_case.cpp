@@ -1,5 +1,7 @@
 #include "hegel_test_case.h"
 
+#include <godot_cpp/classes/resource_loader.hpp>
+#include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/core/class_db.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/char_string.hpp>
@@ -7,6 +9,33 @@
 #include "hegel_generator.h"
 
 using namespace godot;
+
+namespace {
+
+String caller_location() {
+    Ref<Script> script = ResourceLoader::get_singleton()->load("res://addons/hegel/hegel_stack.gd");
+    if (script.is_null()) {
+        return String();
+    }
+    return script->call("failure_location");
+}
+
+bool values_equal(const Variant &actual, const Variant &expected) {
+    Variant result;
+    bool valid = false;
+    Variant::evaluate(Variant::OP_EQUAL, actual, expected, result, valid);
+    return valid && bool(result);
+}
+
+String with_type(const Variant &value, bool show_type) {
+    String description = value.stringify();
+    if (show_type) {
+        description += " (" + Variant::get_type_name(value.get_type()) + ")";
+    }
+    return description;
+}
+
+}
 
 void HegelTestCase::_bind_methods() {
     ClassDB::bind_method(D_METHOD("draw", "generator"), &HegelTestCase::draw);
@@ -97,6 +126,7 @@ bool HegelTestCase::check(bool condition, const String &message) {
     if (!condition && state == ACTIVE) {
         state = FAILED;
         failure_message = message;
+        failure_origin = caller_location();
     }
     return condition;
 }
@@ -116,17 +146,19 @@ bool HegelTestCase::check_false(bool condition, const String &message) {
 bool HegelTestCase::check_equal(const Variant &actual, const Variant &expected, const String &message) {
     String diagnostic = message;
     if (diagnostic.is_empty()) {
-        diagnostic = "Expected " + expected.stringify() + ", got " + actual.stringify();
+        bool different_types = actual.get_type() != expected.get_type();
+        diagnostic = "Expected " + with_type(expected, different_types) + ", got " + with_type(actual, different_types);
     }
-    return check(actual == expected, diagnostic);
+    return check(values_equal(actual, expected), diagnostic);
 }
 
 bool HegelTestCase::check_not_equal(const Variant &actual, const Variant &expected, const String &message) {
     String diagnostic = message;
     if (diagnostic.is_empty()) {
-        diagnostic = "Did not expect " + expected.stringify();
+        bool different_types = actual.get_type() != expected.get_type();
+        diagnostic = "Did not expect " + with_type(expected, different_types) + ", got " + with_type(actual, different_types);
     }
-    return check(actual != expected, diagnostic);
+    return check(!values_equal(actual, expected), diagnostic);
 }
 
 void HegelTestCase::capture_failure(const String &message, const String &origin) {
