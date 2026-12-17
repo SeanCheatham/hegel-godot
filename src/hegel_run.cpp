@@ -356,7 +356,7 @@ Ref<HegelResult> HegelRun::read_result() {
             for (int i = 0; i < failures.size(); i++) {
                 String blob = Dictionary(failures[i]).get("blob", "");
                 if (!blob.is_empty()) {
-                    UtilityFunctions::print("Reproduce with --replay=" + blob);
+                    UtilityFunctions::print("Reproduce with --filter=" + name + " --replay=" + blob);
                 }
             }
         }

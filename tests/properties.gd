@@ -244,6 +244,11 @@ func test_shrinking_and_replay(tc: HegelTestCase) -> void:
 	var replay := Hegel.run("shrinking", property, {"replay": result.reproduction_blobs[0], "database": "disabled", "print_blob": false})
 	tc.check_equal(replay.status, HegelResult.FAILED)
 	tc.check_true(replay.output.contains("draw_1 = 25"), replay.output)
+	var corrected := Hegel.run("shrinking", func(context: HegelTestCase) -> void:
+		var value: int = context.draw(Hegel.integers(0, 1000000))
+		context.check(value <= 1000000, "The corrected property must pass")
+	, {"replay": result.reproduction_blobs[0], "database": "disabled", "print_blob": false})
+	tc.check_equal(corrected.status, HegelResult.ERROR)
 
 func test_godot_assert_is_captured(tc: HegelTestCase) -> void:
 	var result := expected_failure(func(_context: HegelTestCase) -> void:

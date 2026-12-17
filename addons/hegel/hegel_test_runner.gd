@@ -31,11 +31,11 @@ static func run_suites(sources: Array, arguments: PackedStringArray = PackedStri
 			var property_name: String = method.name
 			if not property_name.begins_with("test_"):
 				continue
-			if not name_filter.is_empty() and not property_name.contains(name_filter):
-				continue
 			var display_name := property_name
 			if not suite_path.is_empty():
 				display_name = suite_path + "::" + property_name
+			if not name_filter.is_empty() and not display_name.contains(name_filter):
+				continue
 			properties.append({
 				"suite": suite,
 				"name": property_name,

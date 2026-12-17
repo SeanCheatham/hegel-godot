@@ -214,7 +214,15 @@ Supported command-line options:
 --quiet
 ```
 
-Use `--database=disabled` to turn off saved examples. A failure report prints a replay command when `print_blob` is enabled.
+Use `--database=disabled` to turn off saved examples. A filter can match the method name or the full name from the report, such as `res://tests/properties.gd::test_array_reversal`.
+
+A failure report prints a replay command with the full-name filter when `print_blob` is enabled:
+
+```text
+Reproduce with --filter=res://tests/properties.gd::test_array_reversal --replay=BLOB
+```
+
+A replay returns exit code 2 when the failure does not occur again. This can happen after you fix the code. A full run with the same seed can then pass.
 
 The options Dictionary also accepts Hegel profile and engine settings such as `profile`, `phases`, `derandomize`, `verbosity`, `print_blob`, and `suppress_health_check`.
 

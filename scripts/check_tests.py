@@ -73,7 +73,7 @@ def main() -> int:
          ["res://examples/properties.gd", "--database=disabled", "--test-cases=2"]),
         ("multiple suites", "res://addons/hegel/hegel_runner.gd", 0,
          ["res://examples/properties.gd", "res://tests/properties.gd", "--database=disabled",
-          "--test-cases=2", "--filter=test_array_reversal"]),
+          "--test-cases=2", "--filter=res://examples/properties.gd::test_array_reversal"]),
         ("suite load error", "res://addons/hegel/hegel_runner.gd", 2,
          ["res://tests/fixtures/syntax_error.gd"]),
         ("partial suite load error", "res://addons/hegel/hegel_runner.gd", 2,
@@ -83,7 +83,7 @@ def main() -> int:
          ["res://examples/properties.gd", "--filter=no_such_property"]),
         ("failure exit code", "res://addons/hegel/hegel_runner.gd", 1,
          ["res://tests/failing.gd", "--database=disabled", "--test-cases=1"],
-         "res://tests/failing.gd::test_expected_failure"),
+         "Reproduce with --filter=res://tests/failing.gd::test_expected_failure --replay="),
         ("invalid option exit code", "res://tests/invalid_options.gd", 2, ["--invalid-option"]),
     ]
     for check in checks:
