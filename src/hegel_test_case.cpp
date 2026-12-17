@@ -288,30 +288,40 @@ bool HegelTestCase::stateful(Object *machine, int64_t step_count) {
         invoke(invariants[i]);
     }
 
+    static const uint64_t rule_label = HegelGenerator::label_from_name("hegel.stateful.rule");
     while (is_active()) {
+        if (!handle_result(hegel_start_span(context, test_case, rule_label))) {
+            break;
+        }
         int64_t group_id = 0;
         int64_t level = 0;
-        if (!handle_result(hegel_state_machine_next_group(context, test_case, native, &group_id, &level))) {
-            break;
-        }
-        if (group_id == HEGEL_STATE_MACHINE_DONE) {
-            break;
-        }
-        while (is_active()) {
-            int64_t rule_index = 0;
-            if (!handle_result(hegel_state_machine_next_rule(context, test_case, native, 0, &rule_index))) {
-                break;
-            }
-            if (rule_index == HEGEL_STATE_MACHINE_DONE) {
-                break;
-            }
-            invoke(rules[rule_index]);
-            if (state == INVALID) {
-                if (!handle_result(hegel_state_machine_rule_rejected(context, test_case, native, 0))) {
+        bool round_rejected = false;
+        bool finished = !handle_result(hegel_state_machine_next_group(context, test_case, native, &group_id, &level)) ||
+                group_id == HEGEL_STATE_MACHINE_DONE;
+        if (!finished) {
+            while (is_active()) {
+                int64_t rule_index = 0;
+                if (!handle_result(hegel_state_machine_next_rule(context, test_case, native, 0, &rule_index))) {
                     break;
                 }
-                state = ACTIVE;
+                if (rule_index == HEGEL_STATE_MACHINE_DONE) {
+                    break;
+                }
+                invoke(rules[rule_index]);
+                if (state == INVALID) {
+                    if (!handle_result(hegel_state_machine_rule_rejected(context, test_case, native, 0))) {
+                        break;
+                    }
+                    state = ACTIVE;
+                    round_rejected = true;
+                }
             }
+        }
+        if (!handle_result(hegel_stop_span(context, test_case, round_rejected))) {
+            break;
+        }
+        if (finished || !is_active()) {
+            break;
         }
         for (int i = 0; i < invariants.size() && is_active(); i++) {
             bool should_check = false;

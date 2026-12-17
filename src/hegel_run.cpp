@@ -242,7 +242,10 @@ void HegelRun::complete(const Ref<HegelTestCase> &test_case, const Variant &retu
     int split = summary_text.find("\n");
     if (split >= 0) {
         summary_text = summary_text.substr(0, split);
-        summary_text = summary_text.is_empty() ? String("Check failed") : summary_text + " ...";
+        summary_text = summary_text.is_empty() ? String("Check failed") : summary_text + " \u2026";
+    }
+    if (!origin_text.is_empty()) {
+        summary_text = origin_text + ": " + summary_text;
     }
     CharString origin_bytes = origin_text.utf8();
     CharString summary_bytes = summary_text.utf8();

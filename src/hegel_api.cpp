@@ -158,7 +158,7 @@ Ref<HegelGenerator> Hegel::arrays(const Ref<HegelGenerator> &elements, int64_t m
 
 Ref<HegelGenerator> Hegel::unique_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size, const Callable &key) {
     ERR_FAIL_COND_V(!valid_sizes(min_size, max_size), Ref<HegelGenerator>());
-    Ref<HegelGenerator> generator = single_child(HegelGenerator::UNIQUE_ARRAY, "hegel.unique_lists", elements);
+    Ref<HegelGenerator> generator = single_child(HegelGenerator::UNIQUE_ARRAY, "hegel.lists", elements);
     if (generator.is_valid()) {
         generator->set_size_bounds(min_size, max_size);
         generator->set_function(key);
@@ -266,7 +266,13 @@ Ref<HegelGenerator> Hegel::domains(int64_t max_length) {
 
 Ref<HegelGenerator> Hegel::ip_addresses(int64_t version) {
     ERR_FAIL_COND_V_MSG(version != 0 && version != 4 && version != 6, Ref<HegelGenerator>(), "IP version must be 0, 4, or 6");
-    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::IP_ADDRESS, "hegel.ip_addresses");
+    const char *label = "hegel.ip_addresses";
+    if (version == 4) {
+        label = "hegel.ip_addresses.v4";
+    } else if (version == 6) {
+        label = "hegel.ip_addresses.v6";
+    }
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::IP_ADDRESS, label);
     generator->set_integer_bounds(version, version);
     return generator;
 }
