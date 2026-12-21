@@ -39,7 +39,19 @@ public:
         COMPOSITE,
         VECTOR2,
         VECTOR3,
+        VECTOR2I,
+        VECTOR3I,
+        RECT2,
         COLOR,
+        STRING_NAME,
+        PACKED_INT32,
+        PACKED_INT64,
+        PACKED_FLOAT32,
+        PACKED_FLOAT64,
+        PACKED_STRING,
+        PACKED_VECTOR2,
+        PACKED_VECTOR3,
+        PACKED_COLOR,
         REGEX,
         EMAIL,
         URL,
@@ -85,6 +97,8 @@ private:
     bool draw_recursive(HegelTestCase &tc, Variant &out);
     bool draw_recursive_subtree(HegelTestCase &tc, Variant &out);
     bool draw_components(HegelTestCase &tc, Variant &out, int count);
+    bool draw_integer_components(HegelTestCase &tc, Variant &out, int count);
+    bool draw_packed(HegelTestCase &tc, Variant &out);
 
 protected:
     static void _bind_methods();

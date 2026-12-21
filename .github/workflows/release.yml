@@ -17,14 +17,17 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {name: macOS arm64, os: macos-latest, platform: macos, architecture: arm64, build_jobs: 2}
-          - {name: Linux x86_64, os: ubuntu-latest, platform: linux, architecture: amd64, build_jobs: 4}
-          - {name: Windows x86_64, os: windows-latest, platform: windows, architecture: amd64, build_jobs: 4}
+          - {name: macOS arm64 Godot 4.5, os: macos-latest, platform: macos, architecture: arm64, build_jobs: 2, godot: 4.5.1, publish: true}
+          - {name: Linux x86_64 Godot 4.5, os: ubuntu-latest, platform: linux, architecture: amd64, build_jobs: 4, godot: 4.5.1, publish: true}
+          - {name: Windows x86_64 Godot 4.5, os: windows-latest, platform: windows, architecture: amd64, build_jobs: 4, godot: 4.5.1, publish: true}
+          - {name: macOS arm64 Godot 4.7, os: macos-latest, platform: macos, architecture: arm64, build_jobs: 2, godot: 4.7.2, publish: false}
+          - {name: Linux x86_64 Godot 4.7, os: ubuntu-latest, platform: linux, architecture: amd64, build_jobs: 4, godot: 4.7.2, publish: false}
+          - {name: Windows x86_64 Godot 4.7, os: windows-latest, platform: windows, architecture: amd64, build_jobs: 4, godot: 4.7.2, publish: false}
     steps:
       - uses: actions/checkout@v4
       - uses: chickensoft-games/setup-godot@v2
         with:
-          version: 4.5.1
+          version: ${{ matrix.godot }}
           use-dotnet: false
           include-templates: false
       - name: Build
@@ -36,16 +39,22 @@ jobs:
         shell: bash
         run: python scripts/check_tests.py --godot "$GODOT"
       - name: Package
+        if: matrix.publish
         shell: bash
         run: python scripts/package_addon.py --platform "${{ matrix.platform }}" --architecture "${{ matrix.architecture }}" --output "build/hegel-godot-${{ matrix.platform }}-${{ matrix.architecture }}.zip"
       - uses: actions/upload-artifact@v4
+        if: matrix.publish
         with:
           name: hegel-godot-${{ matrix.platform }}-${{ matrix.architecture }}
-          path: build/hegel-godot-*.zip
+          path: |
+            build/hegel-godot-*.zip
+            build/hegel-godot-*.zip.sha256
       - name: Attach to GitHub release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: matrix.publish && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
-          files: build/hegel-godot-*.zip
+          files: |
+            build/hegel-godot-*.zip
+            build/hegel-godot-*.zip.sha256
           generate_release_notes: true
           fail_on_unmatched_files: true

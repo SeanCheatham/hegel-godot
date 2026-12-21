@@ -1,10 +1,16 @@
 #include "hegel_test_case.h"
 
+#include <godot_cpp/classes/engine.hpp>
 #include <godot_cpp/classes/resource_loader.hpp>
 #include <godot_cpp/classes/script.hpp>
 #include <godot_cpp/core/class_db.hpp>
+#include <godot_cpp/core/math.hpp>
 #include <godot_cpp/variant/array.hpp>
 #include <godot_cpp/variant/char_string.hpp>
+#include <godot_cpp/variant/color.hpp>
+#include <godot_cpp/variant/rect2.hpp>
+#include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector3.hpp>
 
 #include "hegel_generator.h"
 
@@ -35,16 +41,52 @@ String with_type(const Variant &value, bool show_type) {
     return description;
 }
 
+bool numbers_approx(double actual, double expected, double tolerance) {
+    return Math::is_equal_approx(actual, expected, tolerance);
+}
+
+bool values_approx(const Variant &actual, const Variant &expected, double tolerance) {
+    if ((actual.get_type() == Variant::FLOAT || actual.get_type() == Variant::INT) &&
+            (expected.get_type() == Variant::FLOAT || expected.get_type() == Variant::INT)) {
+        return numbers_approx(actual, expected, tolerance);
+    }
+    if (actual.get_type() == Variant::VECTOR2 && expected.get_type() == Variant::VECTOR2) {
+        Vector2 left = actual;
+        Vector2 right = expected;
+        return numbers_approx(left.x, right.x, tolerance) && numbers_approx(left.y, right.y, tolerance);
+    }
+    if (actual.get_type() == Variant::VECTOR3 && expected.get_type() == Variant::VECTOR3) {
+        Vector3 left = actual;
+        Vector3 right = expected;
+        return numbers_approx(left.x, right.x, tolerance) && numbers_approx(left.y, right.y, tolerance) &&
+                numbers_approx(left.z, right.z, tolerance);
+    }
+    if (actual.get_type() == Variant::COLOR && expected.get_type() == Variant::COLOR) {
+        Color left = actual;
+        Color right = expected;
+        return numbers_approx(left.r, right.r, tolerance) && numbers_approx(left.g, right.g, tolerance) &&
+                numbers_approx(left.b, right.b, tolerance) && numbers_approx(left.a, right.a, tolerance);
+    }
+    if (actual.get_type() == Variant::RECT2 && expected.get_type() == Variant::RECT2) {
+        Rect2 left = actual;
+        Rect2 right = expected;
+        return values_approx(left.position, right.position, tolerance) && values_approx(left.size, right.size, tolerance);
+    }
+    return values_equal(actual, expected);
+}
+
 }
 
 void HegelTestCase::_bind_methods() {
     ClassDB::bind_method(D_METHOD("draw", "generator"), &HegelTestCase::draw);
+    ClassDB::bind_method(D_METHOD("restore_error_output"), &HegelTestCase::restore_error_output);
     ClassDB::bind_method(D_METHOD("assume", "condition"), &HegelTestCase::assume);
     ClassDB::bind_method(D_METHOD("check", "condition", "message"), &HegelTestCase::check, DEFVAL("Check failed"));
     ClassDB::bind_method(D_METHOD("check_true", "condition", "message"), &HegelTestCase::check_true, DEFVAL("Expected true"));
     ClassDB::bind_method(D_METHOD("check_false", "condition", "message"), &HegelTestCase::check_false, DEFVAL("Expected false"));
     ClassDB::bind_method(D_METHOD("check_equal", "actual", "expected", "message"), &HegelTestCase::check_equal, DEFVAL(""));
     ClassDB::bind_method(D_METHOD("check_not_equal", "actual", "expected", "message"), &HegelTestCase::check_not_equal, DEFVAL(""));
+    ClassDB::bind_method(D_METHOD("check_approx", "actual", "expected", "message", "tolerance"), &HegelTestCase::check_approx, DEFVAL(""), DEFVAL(0.00001));
     ClassDB::bind_method(D_METHOD("fail", "message"), &HegelTestCase::fail);
     ClassDB::bind_method(D_METHOD("note", "message"), &HegelTestCase::note);
     ClassDB::bind_method(D_METHOD("event", "label"), &HegelTestCase::event);
@@ -60,6 +102,10 @@ void HegelTestCase::_bind_methods() {
     BIND_CONSTANT(RETRY);
     BIND_CONSTANT(FAILED);
     BIND_CONSTANT(ERROR);
+}
+
+HegelTestCase::~HegelTestCase() {
+    restore_error_output();
 }
 
 void HegelTestCase::initialize(hegel_context_t *p_context, hegel_test_case_t *p_test_case) {
@@ -104,9 +150,31 @@ bool HegelTestCase::draw_internal(const Ref<HegelGenerator> &generator, Variant 
     return generator->draw(*this, out);
 }
 
+void HegelTestCase::suppress_error_output() {
+    Engine *engine = Engine::get_singleton();
+    if (!engine || suppressed_errors) {
+        return;
+    }
+    saved_print_errors = engine->is_printing_error_messages();
+    engine->set_print_error_messages(false);
+    suppressed_errors = true;
+}
+
+void HegelTestCase::restore_error_output() {
+    if (!suppressed_errors) {
+        return;
+    }
+    Engine *engine = Engine::get_singleton();
+    if (engine) {
+        engine->set_print_error_messages(saved_print_errors);
+    }
+    suppressed_errors = false;
+}
+
 Variant HegelTestCase::draw(const Ref<HegelGenerator> &generator) {
     Variant value;
     if (!draw_internal(generator, value)) {
+        suppress_error_output();
         return Variant();
     }
     if (wants_output) {
@@ -159,6 +227,15 @@ bool HegelTestCase::check_not_equal(const Variant &actual, const Variant &expect
         diagnostic = "Did not expect " + with_type(expected, different_types) + ", got " + with_type(actual, different_types);
     }
     return check(!values_equal(actual, expected), diagnostic);
+}
+
+bool HegelTestCase::check_approx(const Variant &actual, const Variant &expected, const String &message, double tolerance) {
+    String diagnostic = message;
+    if (diagnostic.is_empty()) {
+        bool different_types = actual.get_type() != expected.get_type();
+        diagnostic = "Expected " + with_type(expected, different_types) + ", got " + with_type(actual, different_types);
+    }
+    return check(values_approx(actual, expected, tolerance), diagnostic);
 }
 
 void HegelTestCase::capture_failure(const String &message, const String &origin) {

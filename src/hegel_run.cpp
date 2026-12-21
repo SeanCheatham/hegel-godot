@@ -224,6 +224,7 @@ void HegelRun::complete(const Ref<HegelTestCase> &test_case, const Variant &retu
     if (current_case->get_state() == HegelTestCase::ERROR && binding_error.is_empty()) {
         binding_error = current_case->get_failure_message();
     }
+    current_case->restore_error_output();
     stop_logger();
 
     hegel_status_t status = HEGEL_STATUS_VALID;

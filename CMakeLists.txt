@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(hegel_godot VERSION 0.1.0 LANGUAGES CXX)
+project(hegel_godot VERSION 0.1.3 LANGUAGES CXX)
 
 file(WRITE "${CMAKE_BINARY_DIR}/.gdignore" "")
 
@@ -27,6 +27,7 @@ add_library(hegel_godot SHARED
     src/register_types.cpp
 )
 target_link_libraries(hegel_godot PRIVATE godot-cpp hegel_engine)
+target_compile_definitions(hegel_godot PRIVATE HEGEL_GODOT_VERSION="${PROJECT_VERSION}")
 if(TARGET hegel_engine_build)
     add_dependencies(hegel_godot hegel_engine_build)
 endif()

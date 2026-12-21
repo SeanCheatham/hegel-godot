@@ -5,8 +5,20 @@
 #include <godot_cpp/variant/color.hpp>
 #include <godot_cpp/variant/dictionary.hpp>
 #include <godot_cpp/variant/packed_byte_array.hpp>
+#include <godot_cpp/variant/packed_color_array.hpp>
+#include <godot_cpp/variant/packed_float32_array.hpp>
+#include <godot_cpp/variant/packed_float64_array.hpp>
+#include <godot_cpp/variant/packed_int32_array.hpp>
+#include <godot_cpp/variant/packed_int64_array.hpp>
+#include <godot_cpp/variant/packed_string_array.hpp>
+#include <godot_cpp/variant/packed_vector2_array.hpp>
+#include <godot_cpp/variant/packed_vector3_array.hpp>
+#include <godot_cpp/variant/rect2.hpp>
+#include <godot_cpp/variant/string_name.hpp>
 #include <godot_cpp/variant/vector2.hpp>
+#include <godot_cpp/variant/vector2i.hpp>
 #include <godot_cpp/variant/vector3.hpp>
+#include <godot_cpp/variant/vector3i.hpp>
 
 #include <cfloat>
 #include <cstring>
@@ -214,6 +226,109 @@ bool HegelGenerator::draw_components(HegelTestCase &tc, Variant &out, int count)
     return true;
 }
 
+bool HegelGenerator::draw_integer_components(HegelTestCase &tc, Variant &out, int count) {
+    Ref<HegelGenerator> component = children[0];
+    int64_t components[3] = {};
+    for (int i = 0; i < count; i++) {
+        Variant value;
+        if (!component->draw(tc, value) || !tc.is_active()) {
+            return false;
+        }
+        components[i] = value;
+    }
+    if (count == 2) {
+        out = Vector2i(components[0], components[1]);
+    } else {
+        out = Vector3i(components[0], components[1], components[2]);
+    }
+    return true;
+}
+
+bool HegelGenerator::draw_packed(HegelTestCase &tc, Variant &out) {
+    Variant generated;
+    if (!draw_collection(tc, generated) || !tc.is_active()) {
+        return false;
+    }
+    Array values = generated;
+    switch (kind) {
+        case PACKED_INT32: {
+            PackedInt32Array packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_INT64: {
+            PackedInt64Array packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_FLOAT32: {
+            PackedFloat32Array packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_FLOAT64: {
+            PackedFloat64Array packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_STRING: {
+            PackedStringArray packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_VECTOR2: {
+            PackedVector2Array packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_VECTOR3: {
+            PackedVector3Array packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        case PACKED_COLOR: {
+            PackedColorArray packed;
+            packed.resize(values.size());
+            for (int i = 0; i < values.size(); i++) {
+                packed[i] = values[i];
+            }
+            out = packed;
+            break;
+        }
+        default:
+            return false;
+    }
+    return true;
+}
+
 bool HegelGenerator::cache_string(HegelTestCase &tc, hegel_string_generator_t *generator, hegel_result_t result, Variant &out) {
     if (!tc.handle_result(result)) {
         hegel_string_generator_free(tc.context, generator);
@@ -415,9 +530,16 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             out = value;
             return tc.handle_result(result);
         }
-        case TEXT: {
+        case TEXT:
+        case STRING_NAME: {
             if (string_generator) {
-                return draw_string(tc, string_generator, out);
+                if (!draw_string(tc, string_generator, out)) {
+                    return false;
+                }
+                if (kind == STRING_NAME) {
+                    out = StringName(String(out));
+                }
+                return true;
             }
             CharString codec_bytes = String("utf-8").utf8();
             CharString alphabet_bytes = text.utf8();
@@ -433,7 +555,13 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             result = hegel_string_generator_text(tc.context, min_integer, max_integer, &codec,
                     0, UINT32_MAX, categories, 0, excluded_categories, excluded_count,
                     include, exclude, &generator);
-            return cache_string(tc, generator, result, out);
+            if (!cache_string(tc, generator, result, out)) {
+                return false;
+            }
+            if (kind == STRING_NAME) {
+                out = StringName(String(out));
+            }
+            return true;
         }
         case REGEX: {
             if (string_generator) {
@@ -491,6 +619,15 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
         case UNIQUE_ARRAY:
         case DICTIONARY:
             return draw_collection(tc, out);
+        case PACKED_INT32:
+        case PACKED_INT64:
+        case PACKED_FLOAT32:
+        case PACKED_FLOAT64:
+        case PACKED_STRING:
+        case PACKED_VECTOR2:
+        case PACKED_VECTOR3:
+        case PACKED_COLOR:
+            return draw_packed(tc, out);
         case OPTIONAL: {
             bool present = false;
             result = hegel_generate_boolean(tc.context, tc.test_case, probability, false, false, &present);
@@ -580,6 +717,24 @@ bool HegelGenerator::draw_raw(HegelTestCase &tc, Variant &out) {
             return draw_components(tc, out, 2);
         case VECTOR3:
             return draw_components(tc, out, 3);
+        case VECTOR2I:
+            return draw_integer_components(tc, out, 2);
+        case VECTOR3I:
+            return draw_integer_components(tc, out, 3);
+        case RECT2: {
+            Variant position;
+            Variant size;
+            Ref<HegelGenerator> position_generator = children[0];
+            Ref<HegelGenerator> size_generator = children[1];
+            if (!position_generator->draw(tc, position) || !tc.is_active()) {
+                return false;
+            }
+            if (!size_generator->draw(tc, size) || !tc.is_active()) {
+                return false;
+            }
+            out = Rect2(position, size);
+            return true;
+        }
         case COLOR:
             return draw_components(tc, out, 4);
         case IP_ADDRESS: {

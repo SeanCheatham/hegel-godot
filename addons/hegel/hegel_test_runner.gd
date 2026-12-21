@@ -14,6 +14,9 @@ static func run_suites(sources: Array, arguments: PackedStringArray = PackedStri
 		return parsed.exit_code
 	var overrides: Dictionary = parsed.overrides
 	var name_filter: String = parsed.name_filter
+	var list_only: bool = parsed.list_only
+	var junit_path: String = parsed.junit_path
+	var time_limit: float = parsed.time_limit
 
 	var properties: Array[Dictionary] = []
 	var errors := 0
@@ -51,8 +54,14 @@ static func run_suites(sources: Array, arguments: PackedStringArray = PackedStri
 		return left.display_name < right.display_name
 	)
 
+	if list_only:
+		for property in properties:
+			print(property.display_name)
+		return 2 if errors > 0 else 0
+
 	var passed := 0
 	var failed := 0
+	var cases: Array[Dictionary] = []
 	for property in properties:
 		var suite: Object = property.suite
 		var property_name: String = property.name
@@ -61,17 +70,35 @@ static func run_suites(sources: Array, arguments: PackedStringArray = PackedStri
 		if suite.has_method(options_method):
 			options.merge(suite.call(options_method), true)
 		options.merge(overrides, true)
+		var started := Time.get_ticks_msec()
 		var result: HegelResult = await _run_property(suite, property_name, options, property.display_name)
-		if result.passed():
+		var elapsed := (Time.get_ticks_msec() - started) / 1000.0
+		var timed_out := time_limit > 0.0 and elapsed > time_limit
+		var message: String = result.message
+		var status: int = result.status
+		if timed_out:
+			status = HegelResult.ERROR
+			message = "%s exceeded the time limit of %s seconds after %s seconds" % [property.display_name, time_limit, elapsed]
+		cases.append({
+			"name": property.display_name,
+			"time": elapsed,
+			"status": status,
+			"message": message,
+			"output": result.output,
+			"passed": result.passed() and not timed_out,
+		})
+		if result.passed() and not timed_out:
 			passed += 1
 			print("PASS ", property.display_name)
 		else:
-			if result.status == HegelResult.ERROR:
+			if status == HegelResult.ERROR:
 				errors += 1
 			else:
 				failed += 1
-			print("FAIL ", property.display_name, ": ", result.message)
+			print("FAIL ", property.display_name, ": ", message)
 	print("Hegel: ", passed, " passed, ", failed, " failed, ", errors, " errors")
+	if not junit_path.is_empty() and not _write_junit(junit_path, cases, passed, failed, errors):
+		return 2
 	if errors > 0:
 		return 2
 	return 1 if failed > 0 else 0
@@ -79,11 +106,16 @@ static func run_suites(sources: Array, arguments: PackedStringArray = PackedStri
 static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 	var overrides: Dictionary = {}
 	var name_filter := ""
+	var list_only := false
+	var junit_path := ""
+	var time_limit := 0.0
 	for argument in arguments:
 		if argument == "--statistics":
 			overrides.show_statistics = true
 		elif argument == "--quiet":
 			overrides.verbosity = "quiet"
+		elif argument == "--list":
+			list_only = true
 		elif argument.begins_with("--test-cases="):
 			overrides.test_cases = argument.trim_prefix("--test-cases=")
 		elif argument.begins_with("--seed="):
@@ -94,13 +126,29 @@ static func _parse_arguments(arguments: PackedStringArray) -> Dictionary:
 			overrides.replay = argument.trim_prefix("--replay=")
 		elif argument.begins_with("--filter="):
 			name_filter = argument.trim_prefix("--filter=")
+		elif argument.begins_with("--junit="):
+			junit_path = argument.trim_prefix("--junit=")
+		elif argument.begins_with("--time-limit="):
+			time_limit = argument.trim_prefix("--time-limit=").to_float()
+			if time_limit <= 0.0:
+				push_error("Time limit must be a positive number of seconds.")
+				return {"exit_code": 2}
 		elif argument == "--help":
-			print("Options: --filter=TEXT --test-cases=N --seed=N --database=PATH --replay=BLOB --statistics --quiet")
+			print("Options: --filter=TEXT --list --test-cases=N --seed=N --database=PATH --replay=BLOB --junit=PATH --time-limit=SECONDS --statistics --quiet")
 			return {"exit_code": 0}
 		else:
 			push_error("Unknown option: " + argument)
 			return {"exit_code": 2}
-	return {"overrides": overrides, "name_filter": name_filter}
+	if overrides.has("replay") and name_filter.is_empty():
+		push_error("--replay requires --filter.")
+		return {"exit_code": 2}
+	return {
+		"overrides": overrides,
+		"name_filter": name_filter,
+		"list_only": list_only,
+		"junit_path": junit_path,
+		"time_limit": time_limit,
+	}
 
 static func _load_suite(source: Variant) -> Dictionary:
 	var suite: Object
@@ -133,9 +181,11 @@ static func _run_property(suite: Object, property_name: String, options: Diction
 			break
 		if suite.has_method("before_each"):
 			await _wait_for(suite.call("before_each", tc))
+		tc.restore_error_output()
 		var returned: Variant
 		if tc.is_active():
 			returned = await _wait_for(suite.call(property_name, tc))
+		tc.restore_error_output()
 		if suite.has_method("after_each"):
 			var cleanup: Variant = await _wait_for(suite.call("after_each", tc))
 			if cleanup is bool and not cleanup:
@@ -147,3 +197,23 @@ static func _wait_for(value: Variant) -> Variant:
 	if value is Object and value.get_class() == "GDScriptFunctionState":
 		return await value
 	return value
+
+static func _xml_escape(value: String) -> String:
+	return value.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
+static func _write_junit(path: String, cases: Array[Dictionary], passed: int, failed: int, errors: int) -> bool:
+	var xml := "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
+	xml += "<testsuite name=\"Hegel\" tests=\"%d\" failures=\"%d\" errors=\"%d\">\n" % [cases.size(), failed, errors]
+	for case in cases:
+		xml += "\t<testcase name=\"%s\" time=\"%s\">\n" % [_xml_escape(case.name), case.time]
+		if not case.passed:
+			var tag := "error" if case.status == HegelResult.ERROR else "failure"
+			xml += "\t\t<%s message=\"%s\">%s</%s>\n" % [tag, _xml_escape(case.message), _xml_escape(case.output), tag]
+		xml += "\t</testcase>\n"
+	xml += "</testsuite>\n"
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		push_error("Cannot write JUnit report: " + path)
+		return false
+	file.store_string(xml)
+	return true

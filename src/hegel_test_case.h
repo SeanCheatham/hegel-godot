@@ -36,11 +36,16 @@ private:
     String failure_message;
     String failure_origin;
     int draw_count = 0;
+    bool saved_print_errors = true;
+    bool suppressed_errors = false;
+
+    void suppress_error_output();
 
 protected:
     static void _bind_methods();
 
 public:
+    ~HegelTestCase();
     void initialize(hegel_context_t *p_context, hegel_test_case_t *p_test_case);
     bool handle_result(hegel_result_t result);
     bool draw_internal(const Ref<HegelGenerator> &generator, Variant &out);
@@ -48,12 +53,14 @@ public:
     String last_error() const;
 
     Variant draw(const Ref<HegelGenerator> &generator);
+    void restore_error_output();
     bool assume(bool condition);
     bool check(bool condition, const String &message = "Check failed");
     bool check_true(bool condition, const String &message = "Expected true");
     bool check_false(bool condition, const String &message = "Expected false");
     bool check_equal(const Variant &actual, const Variant &expected, const String &message = "");
     bool check_not_equal(const Variant &actual, const Variant &expected, const String &message = "");
+    bool check_approx(const Variant &actual, const Variant &expected, const String &message = "", double tolerance = 0.00001);
     void capture_failure(const String &message, const String &origin);
     void usage_error(const String &message);
     void fail(const String &message);

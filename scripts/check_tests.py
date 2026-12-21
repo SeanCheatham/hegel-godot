@@ -81,14 +81,30 @@ def main() -> int:
           "--database=disabled", "--test-cases=1", "--filter=test_array_reversal"]),
         ("filter without matches", "res://addons/hegel/hegel_runner.gd", 2,
          ["res://examples/properties.gd", "--filter=no_such_property"]),
+        ("list properties", "res://addons/hegel/hegel_runner.gd", 0,
+         ["res://examples/properties.gd", "--list"],
+         "res://examples/properties.gd::test_array_reversal"),
+        ("replay without filter", "res://addons/hegel/hegel_runner.gd", 2,
+         ["res://examples/properties.gd", "--replay=BLOB"]),
+        ("time limit", "res://addons/hegel/hegel_runner.gd", 2,
+         ["res://tests/slow.gd", "--database=disabled", "--time-limit=0.05"],
+         "exceeded the time limit"),
         ("failure exit code", "res://addons/hegel/hegel_runner.gd", 1,
          ["res://tests/failing.gd", "--database=disabled", "--test-cases=1"],
          "Reproduce with --filter=res://tests/failing.gd::test_expected_failure --replay="),
         ("invalid option exit code", "res://tests/invalid_options.gd", 2, ["--invalid-option"]),
     ]
+    junit_path = ROOT / "build" / "hegel-junit.xml"
+    checks.append(("junit report", "res://addons/hegel/hegel_runner.gd", 0,
+                   ["res://examples/properties.gd", "--database=disabled", "--test-cases=1",
+                    "--filter=test_array_reversal", f"--junit={junit_path}"]))
     for check in checks:
         if not run(godot, *check):
             return 1
+    if not junit_path.is_file() or "test_array_reversal" not in junit_path.read_text():
+        print("FAIL junit report: missing testcase")
+        return 1
+    print("PASS junit report file")
     return 0
 
 

@@ -40,10 +40,7 @@ func hegel_options() -> Dictionary:
 	return {"test_cases": 100}
 
 func test_array_reversal(tc: HegelTestCase) -> void:
-	var generated: Variant = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 1, 20))
-	if not tc.is_active():
-		return
-	var values: Array = generated
+	var values: Array = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 1, 20))
 	var original := values.duplicate()
 	values.reverse()
 	values.reverse()
@@ -92,19 +89,21 @@ Use these `HegelTestCase` methods:
 - `check_false(condition, message)`
 - `check_equal(actual, expected, message)`
 - `check_not_equal(actual, expected, message)`
+- `check_approx(actual, expected, message, tolerance)`
 - `fail(message)`
 
-`check_equal()` and `check_not_equal()` use GDScript equality rules. Numeric values of different types can be equal, so `tc.check_equal(1.0, 1)` passes. A failed comparison shows both types when the Variant types differ.
+`check_equal()` and `check_not_equal()` use GDScript equality rules. Numeric values of different types can be equal, so `tc.check_equal(1.0, 1)` passes. A failed comparison shows both types when the Variant types differ. `check_approx()` compares floats, `Vector2`, `Vector3`, `Color`, and `Rect2` with a tolerance. The default tolerance is `0.00001`.
 
 A property can also return `false` to report a failure. Failure reports include the source file and line of the failed check. Hegel captures GDScript runtime errors, `push_error()`, and failed Godot `assert()` calls through the Godot logger.
 
-`assume(condition)` rejects a case that misses a precondition. A filter, an assumption, or shrinking can reject a draw, and `tc.draw()` then returns null. Check `tc.is_active()` before using the value:
+`assume(condition)` rejects a case that misses a precondition. A filter, an assumption, or shrinking can stop a draw. `tc.draw()` then ends the property, so the next line can assign the result to the type you need:
 
 ```gdscript
-var value: Variant = tc.draw(generator)
-if not tc.is_active():
-	return
+var value: int = tc.draw(Hegel.integers(-100, 100))
+var values: Array = tc.draw(Hegel.arrays(Hegel.integers(-100, 100)))
 ```
+
+`tc.is_active()` is still available when a property must clean up after a stopped case.
 
 ## Run properties asynchronously
 
@@ -141,11 +140,23 @@ Primitive generators:
 - `just(value)`
 - `sampled_from(values)`
 
+`integers()` draws from the 32-bit signed range. Pass both bounds for a wider range.
+
 Collection generators:
 
 - `arrays(elements, min_size, max_size)`
 - `unique_arrays(elements, min_size, max_size, key)`
 - `dictionaries(keys, values, min_size, max_size)`
+- `packed_int32_arrays(elements, min_size, max_size)`
+- `packed_int64_arrays(elements, min_size, max_size)`
+- `packed_float32_arrays(elements, min_size, max_size)`
+- `packed_float64_arrays(elements, min_size, max_size)`
+- `packed_string_arrays(elements, min_size, max_size)`
+- `packed_vector2_arrays(elements, min_size, max_size)`
+- `packed_vector3_arrays(elements, min_size, max_size)`
+- `packed_color_arrays(elements, min_size, max_size)`
+
+`binary()` draws a `PackedByteArray`.
 
 Combinators:
 
@@ -161,7 +172,11 @@ Godot value generators:
 
 - `vector2(components)`
 - `vector3(components)`
+- `vector2i(components)`
+- `vector3i(components)`
+- `rect2(position, size)`
 - `color(components)`
+- `string_name(min_size, max_size, alphabet)`
 
 Format generators:
 
@@ -206,15 +221,18 @@ Supported command-line options:
 
 ```text
 --filter=TEXT
+--list
 --test-cases=N
 --seed=N
 --database=PATH
 --replay=BLOB
+--junit=PATH
+--time-limit=SECONDS
 --statistics
 --quiet
 ```
 
-Use `--database=disabled` to turn off saved examples. A filter can match the method name or the full name from the report, such as `res://tests/properties.gd::test_array_reversal`.
+Use `--database=disabled` to turn off saved examples. A filter can match the method name or the full name from the report, such as `res://tests/properties.gd::test_array_reversal`. `--list` prints the matching property names. `--replay` requires `--filter`. `--time-limit` fails a property when its wall-clock time, measured after the property returns, exceeds the limit in seconds. It does not interrupt a property that is still running.
 
 A failure report prints a replay command with the full-name filter when `print_blob` is enabled:
 
@@ -226,6 +244,8 @@ A replay returns exit code 2 when the failure does not occur again. This can hap
 
 The options Dictionary also accepts Hegel profile and engine settings such as `profile`, `phases`, `derandomize`, `verbosity`, `print_blob`, and `suppress_health_check`.
 
+`Hegel.version()` returns the addon version. `Hegel.engine_version()` returns the native Hegel engine version.
+
 ## Development checks
 
 ```sh
@@ -236,4 +256,4 @@ The test driver builds no files. Build the GDExtension before you run it. The dr
 
 ## Releases
 
-Push a tag that starts with `v` to run `.github/workflows/release.yml`. The workflow builds and tests macOS, Linux, and Windows packages. It attaches each addon archive to the GitHub release.
+Push a tag that starts with `v` to run `.github/workflows/release.yml`. The workflow builds and tests macOS, Linux, and Windows packages against Godot 4.5.1 and 4.7.2. It attaches each addon archive and its SHA-256 checksum to the GitHub release.

@@ -9,10 +9,7 @@ func test_integer_addition(tc: HegelTestCase) -> void:
 	tc.check(left + right == right + left, "Integer addition must commute")
 
 func test_array_reversal(tc: HegelTestCase) -> void:
-	var generated: Variant = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 1, 20))
-	if not tc.is_active():
-		return
-	var values: Array = generated
+	var values: Array = tc.draw(Hegel.arrays(Hegel.integers(-100, 100), 1, 20))
 	var original := values.duplicate()
 	values.reverse()
 	values.reverse()
@@ -26,10 +23,7 @@ func test_text_alphabet(tc: HegelTestCase) -> void:
 
 func test_filtered_integers(tc: HegelTestCase) -> void:
 	var even := Hegel.filter(Hegel.integers(-100, 100), func(value: int) -> bool: return value % 2 == 0)
-	var generated: Variant = tc.draw(even)
-	if not tc.is_active():
-		return
-	var value: int = generated
+	var value: int = tc.draw(even)
 	tc.check(value % 2 == 0, "A filter must apply its predicate")
 
 func test_composite_pair(tc: HegelTestCase) -> void:

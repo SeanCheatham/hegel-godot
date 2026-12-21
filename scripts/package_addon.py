@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import hashlib
 from pathlib import Path
 import zipfile
 
@@ -27,6 +28,7 @@ def main() -> None:
         ADDON / "hegel_scene_suite.gd",
         ADDON / "hegel_stack.gd",
     ]
+    files.extend(sorted(ADDON.glob("*.uid")))
     files.extend(ADDON / "bin" / name for name in LIBRARIES[args.platform])
     for file in files:
         if not file.is_file():
@@ -37,7 +39,12 @@ def main() -> None:
         for file in files:
             archive.write(file, file.relative_to(ROOT))
         archive.write(ROOT / "README.md", "README.md")
+        archive.write(ROOT / "LICENSE", "LICENSE")
+    digest = hashlib.sha256(args.output.read_bytes()).hexdigest()
+    checksum = args.output.with_suffix(args.output.suffix + ".sha256")
+    checksum.write_text(f"{digest}  {args.output.name}\n")
     print(f"Created {args.output}")
+    print(f"Created {checksum}")
 
 
 if __name__ == "__main__":

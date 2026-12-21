@@ -5,6 +5,7 @@
 #include <godot_cpp/variant/char_string.hpp>
 
 #include <cmath>
+#include <cstdint>
 #include <hegel.h>
 
 #include "hegel_error_logger.h"
@@ -36,7 +37,8 @@ void Hegel::_bind_methods() {
     ClassDB::bind_static_method("Hegel", D_METHOD("run", "name", "body", "options"), &Hegel::run, DEFVAL(Dictionary()));
     ClassDB::bind_static_method("Hegel", D_METHOD("start", "name", "options"), &Hegel::start, DEFVAL(Dictionary()));
     ClassDB::bind_static_method("Hegel", D_METHOD("version"), &Hegel::version);
-    ClassDB::bind_static_method("Hegel", D_METHOD("integers", "minimum", "maximum"), &Hegel::integers, DEFVAL(INT64_MIN), DEFVAL(INT64_MAX));
+    ClassDB::bind_static_method("Hegel", D_METHOD("engine_version"), &Hegel::engine_version);
+    ClassDB::bind_static_method("Hegel", D_METHOD("integers", "minimum", "maximum"), &Hegel::integers, DEFVAL(INT32_MIN), DEFVAL(INT32_MAX));
     ClassDB::bind_static_method("Hegel", D_METHOD("floats", "minimum", "maximum", "allow_nan", "allow_infinity", "exclude_min", "exclude_max"), &Hegel::floats,
             DEFVAL(-INFINITY), DEFVAL(INFINITY), DEFVAL(false), DEFVAL(false), DEFVAL(false), DEFVAL(false));
     ClassDB::bind_static_method("Hegel", D_METHOD("booleans", "probability"), &Hegel::booleans, DEFVAL(0.5));
@@ -55,7 +57,19 @@ void Hegel::_bind_methods() {
     ClassDB::bind_static_method("Hegel", D_METHOD("composite", "function"), &Hegel::composite);
     ClassDB::bind_static_method("Hegel", D_METHOD("vector2", "components"), &Hegel::vector2);
     ClassDB::bind_static_method("Hegel", D_METHOD("vector3", "components"), &Hegel::vector3);
+    ClassDB::bind_static_method("Hegel", D_METHOD("vector2i", "components"), &Hegel::vector2i);
+    ClassDB::bind_static_method("Hegel", D_METHOD("vector3i", "components"), &Hegel::vector3i);
+    ClassDB::bind_static_method("Hegel", D_METHOD("rect2", "position", "size"), &Hegel::rect2);
     ClassDB::bind_static_method("Hegel", D_METHOD("color", "components"), &Hegel::color);
+    ClassDB::bind_static_method("Hegel", D_METHOD("string_name", "min_size", "max_size", "alphabet"), &Hegel::string_name, DEFVAL(0), DEFVAL(100), DEFVAL(""));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_int32_arrays", "elements", "min_size", "max_size"), &Hegel::packed_int32_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_int64_arrays", "elements", "min_size", "max_size"), &Hegel::packed_int64_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_float32_arrays", "elements", "min_size", "max_size"), &Hegel::packed_float32_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_float64_arrays", "elements", "min_size", "max_size"), &Hegel::packed_float64_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_string_arrays", "elements", "min_size", "max_size"), &Hegel::packed_string_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_vector2_arrays", "elements", "min_size", "max_size"), &Hegel::packed_vector2_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_vector3_arrays", "elements", "min_size", "max_size"), &Hegel::packed_vector3_arrays, DEFVAL(0), DEFVAL(100));
+    ClassDB::bind_static_method("Hegel", D_METHOD("packed_color_arrays", "elements", "min_size", "max_size"), &Hegel::packed_color_arrays, DEFVAL(0), DEFVAL(100));
     ClassDB::bind_static_method("Hegel", D_METHOD("from_regex", "pattern", "fullmatch"), &Hegel::from_regex, DEFVAL(true));
     ClassDB::bind_static_method("Hegel", D_METHOD("emails"), &Hegel::emails);
     ClassDB::bind_static_method("Hegel", D_METHOD("urls"), &Hegel::urls);
@@ -69,6 +83,14 @@ void Hegel::_bind_methods() {
 }
 
 String Hegel::version() {
+#ifdef HEGEL_GODOT_VERSION
+    return HEGEL_GODOT_VERSION;
+#else
+    return "0.1.3";
+#endif
+}
+
+String Hegel::engine_version() {
     hegel_context_t *context = hegel_context_new();
     hegel_string_t version = {};
     String result;
@@ -89,6 +111,7 @@ Ref<HegelResult> Hegel::run(const String &name, const Callable &body, const Dict
             break;
         }
         Variant returned = body.call(test_case);
+        test_case->restore_error_output();
         run->complete(test_case, returned);
     }
     return run->finish();
@@ -239,8 +262,79 @@ Ref<HegelGenerator> Hegel::vector3(const Ref<HegelGenerator> &components) {
     return single_child(HegelGenerator::VECTOR3, "hegel.vector3", components);
 }
 
+Ref<HegelGenerator> Hegel::vector2i(const Ref<HegelGenerator> &components) {
+    return single_child(HegelGenerator::VECTOR2I, "hegel.vector2i", components);
+}
+
+Ref<HegelGenerator> Hegel::vector3i(const Ref<HegelGenerator> &components) {
+    return single_child(HegelGenerator::VECTOR3I, "hegel.vector3i", components);
+}
+
+Ref<HegelGenerator> Hegel::rect2(const Ref<HegelGenerator> &position, const Ref<HegelGenerator> &size) {
+    ERR_FAIL_COND_V_MSG(position.is_null() || size.is_null(), Ref<HegelGenerator>(), "Position and size generators are required");
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::RECT2, "hegel.rect2");
+    Array children;
+    children.append(position);
+    children.append(size);
+    generator->set_children(children);
+    return generator;
+}
+
 Ref<HegelGenerator> Hegel::color(const Ref<HegelGenerator> &components) {
     return single_child(HegelGenerator::COLOR, "hegel.color", components);
+}
+
+Ref<HegelGenerator> Hegel::string_name(int64_t min_size, int64_t max_size, const String &alphabet) {
+    ERR_FAIL_COND_V(!valid_sizes(min_size, max_size), Ref<HegelGenerator>());
+    Ref<HegelGenerator> generator = HegelGenerator::create(HegelGenerator::STRING_NAME, "hegel.string_name");
+    generator->set_size_bounds(min_size, max_size);
+    generator->set_text(alphabet);
+    return generator;
+}
+
+namespace {
+
+Ref<HegelGenerator> packed_arrays(HegelGenerator::Kind kind, const String &label, const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    ERR_FAIL_COND_V(!valid_sizes(min_size, max_size), Ref<HegelGenerator>());
+    Ref<HegelGenerator> generator = single_child(kind, label, elements);
+    if (generator.is_valid()) {
+        generator->set_size_bounds(min_size, max_size);
+    }
+    return generator;
+}
+
+}
+
+Ref<HegelGenerator> Hegel::packed_int32_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_INT32, "hegel.packed_int32_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_int64_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_INT64, "hegel.packed_int64_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_float32_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_FLOAT32, "hegel.packed_float32_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_float64_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_FLOAT64, "hegel.packed_float64_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_string_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_STRING, "hegel.packed_string_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_vector2_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_VECTOR2, "hegel.packed_vector2_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_vector3_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_VECTOR3, "hegel.packed_vector3_arrays", elements, min_size, max_size);
+}
+
+Ref<HegelGenerator> Hegel::packed_color_arrays(const Ref<HegelGenerator> &elements, int64_t min_size, int64_t max_size) {
+    return packed_arrays(HegelGenerator::PACKED_COLOR, "hegel.packed_color_arrays", elements, min_size, max_size);
 }
 
 Ref<HegelGenerator> Hegel::from_regex(const String &pattern, bool fullmatch) {

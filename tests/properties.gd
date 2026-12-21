@@ -44,6 +44,26 @@ func test_flat_map(tc: HegelTestCase) -> void:
 	for value in values:
 		tc.check_equal(value, values[0])
 
+func test_godot_values(tc: HegelTestCase) -> void:
+	var integers := Hegel.integers(-20, 20)
+	var floats := Hegel.floats(-20.0, 20.0)
+	var vector_i: Vector2i = tc.draw(Hegel.vector2i(integers))
+	var vector3_i: Vector3i = tc.draw(Hegel.vector3i(integers))
+	var rect: Rect2 = tc.draw(Hegel.rect2(Hegel.vector2(floats), Hegel.vector2(Hegel.floats(0.0, 10.0))))
+	var name: StringName = tc.draw(Hegel.string_name(1, 8, "abc"))
+	var packed: PackedInt32Array = tc.draw(Hegel.packed_int32_arrays(integers, 1, 4))
+	tc.check_true(vector_i.x >= -20 and vector_i.x <= 20)
+	tc.check_true(vector3_i.z >= -20 and vector3_i.z <= 20)
+	tc.check_true(rect.size.x >= 0.0 and rect.size.y >= 0.0)
+	tc.check_true(String(name).length() >= 1)
+	tc.check_true(packed.size() >= 1 and packed.size() <= 4)
+	tc.check_approx(1.0, 1.000001)
+	tc.check_approx(Vector2(1.0, 2.0), Vector2(1.000001, 2.0))
+
+func test_addon_version(tc: HegelTestCase) -> void:
+	tc.check_equal(Hegel.version(), "0.1.3")
+	tc.check_false(Hegel.engine_version().is_empty())
+
 func test_unique_arrays(tc: HegelTestCase) -> void:
 	var generated: Variant = tc.draw(Hegel.unique_arrays(Hegel.integers(0, 20), 5, 8))
 	if not tc.is_active():
@@ -184,10 +204,7 @@ func test_numeric_type_diagnostic(tc: HegelTestCase) -> void:
 
 func test_reduction_can_reject_a_draw(tc: HegelTestCase) -> void:
 	var result := Hegel.run("reduction_draw", func(context: HegelTestCase) -> void:
-		var generated: Variant = context.draw(Hegel.arrays(Hegel.integers(0, 20), 1, 20))
-		if not context.is_active():
-			return
-		var values: Array = generated
+		var values: Array = context.draw(Hegel.arrays(Hegel.integers(0, 20), 1, 20))
 		values[0] = 5
 		context.check_equal(values[0], 6)
 	, {"seed": 42, "test_cases": 1, "database": "disabled", "print_blob": false})
@@ -224,9 +241,22 @@ func test_invalid_engine_setting(tc: HegelTestCase) -> void:
 	tc.check_equal(result.status, HegelResult.ERROR)
 	tc.check_false(result.message.is_empty())
 
+func test_stopped_draw_ends_the_property(tc: HegelTestCase) -> void:
+	var result := Hegel.run("stopped_draw", func(context: HegelTestCase) -> void:
+		var even := Hegel.filter(Hegel.integers(0, 20), func(value: int) -> bool: return value % 2 == 0)
+		var value: int = context.draw(even)
+		context.check_equal(value % 2, 0)
+	, {"seed": 1, "test_cases": 20, "database": "disabled", "print_blob": false})
+	tc.check_equal(result.status, HegelResult.PASSED)
+
+func test_default_integer_range(tc: HegelTestCase) -> void:
+	var values: Array = tc.draw(Hegel.arrays(Hegel.integers(), 8, 8))
+	for value in values:
+		tc.check_true(value >= -2147483648 and value <= 2147483647, "integers() must stay in the 32-bit signed range")
+
 func test_explicit_rejection(tc: HegelTestCase) -> void:
-	var value: Variant = tc.draw(Hegel.integers(0, 100))
-	if not tc.is_active() or not tc.assume(value % 2 == 0):
+	var value: int = tc.draw(Hegel.integers(0, 100))
+	if not tc.assume(value % 2 == 0):
 		return
 	tc.check_equal(value % 2, 0)
 
